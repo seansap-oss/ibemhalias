@@ -125,20 +125,17 @@ function LoginForm() {
 
       if (adminResponse.ok && adminData?.authenticated) {
         await Promise.race([
-          Promise.all([
-            fetch("/api/owner/logout", {
-              method: "POST",
-              cache: "no-store",
-            }).catch(() => undefined),
-            (() => {
-              const supabase = createClient();
-              return supabase
-                ? supabase.auth.signOut({ scope: "local" }).catch(() => undefined)
-                : Promise.resolve();
-            })(),
-          ]),
+          (() => {
+            const supabase = createClient();
+            return supabase
+              ? supabase.auth.signOut({ scope: "local" }).catch(() => undefined)
+              : Promise.resolve();
+          })(),
           new Promise((resolve) => setTimeout(resolve, 800)),
         ]);
+
+        sessionStorage.removeItem("admin_auth");
+        sessionStorage.removeItem("admin_email");
 
         window.location.assign(resolveSafeRedirect("admin", requested));
         return;
@@ -305,6 +302,7 @@ function LoginForm() {
                 <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="lg-email"
+                  name="identifier"
                   type="text"
                   autoComplete="username"
                   required
@@ -326,11 +324,13 @@ function LoginForm() {
                 <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="lg-pw"
+                  name="password"
                   type={
                     showPassword
                       ? "text"
                       : "password"
                   }
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(event) =>

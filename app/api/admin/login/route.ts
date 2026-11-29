@@ -11,6 +11,7 @@ import {
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/supabase/config";
 import { createCmsServiceClient } from "@/lib/supabase/cms-server";
 import { checkRateLimit, clearRateLimit, getClientIp, recordRateLimitHit } from "@/lib/rate-limit";
+import { OWNER_COOKIE } from "@/lib/super-admin";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +52,7 @@ async function verifySupabaseAdministrator(
   configuredAdmin: ReturnType<typeof getConfiguredAdminCredentials>
 ) {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !password) {
-    return null;
+    return { identity: null as string | null, isNonAdminUser: false };
   }
 
   const normalized = normalizeIdentifier(identifier);
@@ -88,7 +89,7 @@ async function verifySupabaseAdministrator(
     }
   }
 
-  if (!candidateEmail) return null;
+  if (!candidateEmail) return { identity: null as string | null, isNonAdminUser: false };
 
   const supabase = createSupabaseClient(
     SUPABASE_URL,
@@ -108,7 +109,7 @@ async function verifySupabaseAdministrator(
   });
 
   if (error || !data.user) {
-    return null;
+    return { identity: null as string | null, isNonAdminUser: false };
   }
 
   const roleClient = serviceClient || supabase;
@@ -121,12 +122,18 @@ async function verifySupabaseAdministrator(
   await supabase.auth.signOut().catch(() => undefined);
 
   if (profileError || normalizeIdentifier(profile?.role) !== "admin") {
-    return null;
+    return {
+      identity: null as string | null,
+      isNonAdminUser: !profileError && Boolean(profile?.role),
+    };
   }
 
-  return normalizeIdentifier(
-    profile?.email || data.user.email || candidateEmail
-  );
+  return {
+    identity: normalizeIdentifier(
+      profile?.email || data.user.email || candidateEmail
+    ),
+    isNonAdminUser: false,
+  };
 }
 
 function noStore(response: NextResponse) {
@@ -173,15 +180,17 @@ export async function POST(request: NextRequest) {
     if (configuredCredentialsMatch) {
       identity = getAdminSessionIdentity(admin);
     } else {
-      const supabaseIdentity =
+      const supabaseResult =
         await verifySupabaseAdministrator(
           identifier,
           password,
           admin
         );
 
-      if (!supabaseIdentity) {
-        recordRateLimitHit(rlKey, 15 * 60_000);
+      if (!supabaseResult.identity) {
+        if (!supabaseResult.isNonAdminUser) {
+          recordRateLimitHit(rlKey, 15 * 60_000);
+        }
         return noStore(
           NextResponse.json(
             { error: "Invalid admin ID or password." },
@@ -190,7 +199,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      identity = supabaseIdentity;
+      identity = supabaseResult.identity;
       authSource = "supabase";
     }
 
@@ -222,10 +231,10 @@ export async function POST(request: NextRequest) {
       authSource,
     });
 
-    // A successful administrator sign-in must replace any Student session in
-    // this browser. Clear Supabase SSR auth cookies on the server response;
-    // the client also clears its in-memory Supabase session after success.
+    // A successful administrator sign-in must replace any Student or Owner
+    // session in this browser without deleting the fresh admin session cookie.
     clearStudentAuthCookies(request, response);
+    response.cookies.delete(OWNER_COOKIE);
 
     response.cookies.set({
       name: getAdminCookieName(),
@@ -244,6 +253,8 @@ export async function POST(request: NextRequest) {
         path: "/",
         maxAge: 8 * 60 * 60,
       });
+    } else {
+      response.cookies.delete("avit_activity_session");
     }
 
     return noStore(response);

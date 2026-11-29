@@ -60,8 +60,7 @@ export default function StaffLoginClient() {
       const adminData = await adminResponse.json().catch(() => ({}));
 
       if (adminResponse.ok && adminData?.authenticated) {
-        // Keep staff activity separate from a previous owner session in this browser.
-        await fetch("/api/owner/logout", { method: "POST" });
+        // /api/admin/login already clears any previous owner cookie without removing the new admin session.
         const supabase = createClient();
         if (supabase) {
           await supabase.auth
