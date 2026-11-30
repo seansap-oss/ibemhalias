@@ -528,7 +528,7 @@ export async function POST(request: NextRequest) {
     const studentPhone = String(body.student_phone || "").trim();
     const courseId = String(body.course_id || "").trim() || null;
     const courseTitle = String(body.course_title || "Course").trim();
-    const paymentMode = ["cash", "bank", "card"].includes(String(body.payment_mode))
+    const paymentMode = ["cash", "upi", "bank", "card"].includes(String(body.payment_mode))
       ? String(body.payment_mode)
       : "cash";
     const paymentDate = String(
