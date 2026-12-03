@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { branchLocations } from "@/components/portal/nav-items";
 import { OwnerEntry } from "@/components/admin/owner-entry";
+import { FooterVersionBadge } from "@/components/landing/footer-version-badge";
 import {
   SITE_CONTACT,
   SITE_WHATSAPP_HREF,
@@ -150,6 +151,7 @@ export function Footer() {
             .
 
           </p>
+          <FooterVersionBadge />
         </div>
       </div>
     </footer>
