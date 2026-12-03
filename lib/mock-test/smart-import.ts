@@ -1,5 +1,5 @@
 import { inflateRawSync } from "zlib";
-import { extractPdfText } from "@/lib/ai/pdf";
+import { extractPdfTextAsync } from "@/lib/ai/pdf";
 import { extractJson, runWithFallback } from "@/lib/ai/router";
 
 export type DraftOption = {
@@ -44,6 +44,9 @@ export type SmartImportSettings = {
   exam?: string;
   subject?: string;
   topic?: string;
+  customInstructions?: string;
+  startPage?: number;
+  endPage?: number;
 };
 
 function tempId(index: number) {
@@ -135,28 +138,68 @@ export function extractDocxText(buffer: ArrayBuffer) {
   return text;
 }
 
-export async function extractUploadedText(file: File) {
+export async function extractUploadedText(
+  file: File,
+  options: { startPage?: number; endPage?: number } = {}
+) {
   const lower = file.name.toLowerCase();
   const buffer = await file.arrayBuffer();
 
   if (lower.endsWith(".txt") || lower.endsWith(".md")) {
-    return { text: new TextDecoder("utf-8").decode(buffer), pages: null as number | null, kind: "text" };
+    return {
+      text: new TextDecoder("utf-8").decode(buffer),
+      pages: null as number | null,
+      kind: "text",
+      textPages: null as number | null,
+      imageOnlyPages: 0,
+      ocrLayerDetected: true,
+      needsOcr: false,
+      buffer,
+    };
   }
 
   if (lower.endsWith(".docx")) {
-    return { text: extractDocxText(buffer), pages: null as number | null, kind: "docx" };
+    return {
+      text: extractDocxText(buffer),
+      pages: null as number | null,
+      kind: "docx",
+      textPages: null as number | null,
+      imageOnlyPages: 0,
+      ocrLayerDetected: true,
+      needsOcr: false,
+      buffer,
+    };
   }
 
   if (lower.endsWith(".pdf")) {
-    const pdf = extractPdfText(buffer);
-    if (!pdf.text.trim()) {
-      throw new Error("No readable text was found in this PDF. It may be scanned/image-only and require OCR.");
-    }
-    return { text: pdf.text, pages: pdf.pages, kind: "pdf" };
+    const pdf = await extractPdfTextAsync(buffer, {
+      startPage: options.startPage,
+      endPage: options.endPage,
+      includePageMarkers: true,
+    });
+    return {
+      text: pdf.text,
+      pages: pdf.pages,
+      kind: "pdf",
+      textPages: pdf.textPages,
+      imageOnlyPages: pdf.imageOnlyPages,
+      ocrLayerDetected: pdf.ocrLayerDetected,
+      needsOcr: pdf.needsOcr,
+      buffer,
+    };
   }
 
   if (lower.endsWith(".csv")) {
-    return { text: new TextDecoder("utf-8").decode(buffer), pages: null as number | null, kind: "csv" };
+    return {
+      text: new TextDecoder("utf-8").decode(buffer),
+      pages: null as number | null,
+      kind: "csv",
+      textPages: null as number | null,
+      imageOnlyPages: 0,
+      ocrLayerDetected: true,
+      needsOcr: false,
+      buffer,
+    };
   }
 
   throw new Error("Unsupported file. Use PDF, DOCX, TXT, MD, or CSV.");
@@ -432,7 +475,7 @@ function normalizeAiQuestions(
 }
 
 async function aiJson<T>(system: string, user: string) {
-  const result = await runWithFallback(system, user, { jsonMode: true });
+  const result = await runWithFallback(system, user, { jsonMode: true, timeoutMs: 45_000 });
   if (!result.text.trim()) {
     const trace = result.trace
       .map(x => `${x.provider}: ${x.status}${x.reason ? ` (${x.reason})` : ""}`)
@@ -443,6 +486,119 @@ async function aiJson<T>(system: string, user: string) {
   const parsed = extractJson<T>(result.text);
   if (!parsed) throw new Error("The AI provider responded, but the returned quiz data was not valid JSON.");
   return { parsed, servedBy: result.servedBy, trace: result.trace };
+}
+
+function chunkDocumentEvenly(text: string, maxChunkChars = 36_000, maxChunks = 4): string[] {
+  const clean = text.trim();
+  if (clean.length <= maxChunkChars) return [clean];
+
+  const totalChunks = Math.min(maxChunks, Math.max(2, Math.ceil(clean.length / maxChunkChars)));
+  const stride = Math.floor(clean.length / totalChunks);
+  const chunks: string[] = [];
+
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * stride;
+    const end = Math.min(clean.length, start + maxChunkChars);
+    const slice = clean.slice(start, end).trim();
+    if (slice.length > 50) chunks.push(slice);
+  }
+  return chunks.length ? chunks : [clean.slice(0, maxChunkChars)];
+}
+
+export async function aiProcessScannedPdf(
+  buffer: ArrayBuffer,
+  sourceName: string,
+  settings: SmartImportSettings
+) {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!apiKey || buffer.byteLength > 18 * 1024 * 1024) return null;
+
+  const count = Math.max(1, Math.min(100, Number(settings.count || 10)));
+  const isGenerate = settings.mode === "generate";
+  const system = isGenerate
+    ? [
+        "You create DRAFT questions for the Ibemhal IAS competitive-exam mock-test system by reading the attached PDF (including scanned/image pages).",
+        "Use ONLY facts supported by the PDF.",
+        "Return JSON only.",
+      ].join(" ")
+    : [
+        "You are a strict OCR document parser for an Indian competitive-exam mock-test system.",
+        "Extract ONLY questions that already exist in the attached PDF (including scanned/image pages).",
+        "Return JSON only.",
+      ].join(" ");
+
+  const prompt = JSON.stringify({
+    task: isGenerate ? "generate_mock_test_questions_from_scanned_pdf" : "extract_existing_questions_from_scanned_pdf",
+    custom_instructions: settings.customInstructions || null,
+    settings: {
+      count,
+      question_type: settings.questionType,
+      difficulty: settings.difficulty,
+      option_count: Math.max(2, Math.min(6, settings.optionCount || 4)),
+      language: settings.language || "English",
+      exam: settings.exam || null,
+      subject: settings.subject || null,
+      topic: settings.topic || null,
+      start_page: settings.startPage || null,
+      end_page: settings.endPage || null,
+    },
+    output_schema: {
+      questions: [{
+        question_type: "mcq_single|mcq_multiple|true_false|statement_based|assertion_reason|match_following|fill_blank|numeric_answer|paragraph_based",
+        question_text: "string",
+        paragraph_text: "string|null",
+        options: [{ option_key: "A", option_text: "string", is_correct: false }],
+        correct_answers: ["A"],
+        answer_text: "string|null",
+        answer_numeric: "number|null",
+        explanation: "string|null",
+        subject: "string|null",
+        topic: "string|null",
+        difficulty: "easy|medium|hard",
+      }],
+    },
+  });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45_000);
+  try {
+    const res = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType: "application/pdf", data: Buffer.from(buffer).toString("base64") } },
+                { text: prompt },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+        }),
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) return null;
+    const parsed = extractJson<{ questions?: AiQuestion[] } | AiQuestion[]>(text);
+    if (!parsed) return null;
+    const arr = Array.isArray(parsed) ? parsed : parsed.questions ?? [];
+    return {
+      questions: normalizeAiQuestions(arr.slice(0, count), sourceName, settings, isGenerate),
+      servedBy: "gemini-2.5-flash (multimodal-ocr)",
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function aiParseExistingQuestions(
@@ -460,32 +616,44 @@ export async function aiParseExistingQuestions(
     "Return JSON only."
   ].join(" ");
 
-  const user = JSON.stringify({
-    task: "extract_existing_questions",
-    output_schema: {
-      questions: [{
-        question_type: "mcq_single|mcq_multiple|true_false|statement_based|assertion_reason|match_following|fill_blank|numeric_answer|paragraph_based",
-        question_text: "string",
-        paragraph_text: "string|null",
-        options: [{ option_key: "A", option_text: "string", is_correct: false }],
-        correct_answers: ["A"],
-        answer_text: "string|null",
-        answer_numeric: "number|null",
-        explanation: "string|null",
-        subject: "string|null",
-        topic: "string|null",
-        difficulty: "easy|medium|hard"
-      }]
-    },
-    source_text: sourceText.slice(0, 60000),
-  });
+  const chunks = chunkDocumentEvenly(sourceText, 40_000, 3);
+  const allQuestions: AiQuestion[] = [];
+  let servedBy: string | null = null;
+  let lastTrace: unknown[] = [];
 
-  const { parsed, servedBy, trace } = await aiJson<{ questions?: AiQuestion[] } | AiQuestion[]>(system, user);
-  const arr = Array.isArray(parsed) ? parsed : parsed.questions ?? [];
+  for (const chunk of chunks) {
+    const user = JSON.stringify({
+      task: "extract_existing_questions",
+      custom_instructions: settings.customInstructions || null,
+      output_schema: {
+        questions: [{
+          question_type: "mcq_single|mcq_multiple|true_false|statement_based|assertion_reason|match_following|fill_blank|numeric_answer|paragraph_based",
+          question_text: "string",
+          paragraph_text: "string|null",
+          options: [{ option_key: "A", option_text: "string", is_correct: false }],
+          correct_answers: ["A"],
+          answer_text: "string|null",
+          answer_numeric: "number|null",
+          explanation: "string|null",
+          subject: "string|null",
+          topic: "string|null",
+          difficulty: "easy|medium|hard"
+        }]
+      },
+      source_text: chunk,
+    });
+
+    const result = await aiJson<{ questions?: AiQuestion[] } | AiQuestion[]>(system, user);
+    servedBy = result.servedBy;
+    lastTrace = result.trace;
+    const arr = Array.isArray(result.parsed) ? result.parsed : result.parsed.questions ?? [];
+    allQuestions.push(...arr);
+  }
+
   return {
-    questions: normalizeAiQuestions(arr, sourceName, settings, false),
+    questions: normalizeAiQuestions(allQuestions, sourceName, settings, false),
     servedBy,
-    trace
+    trace: lastTrace,
   };
 }
 
@@ -494,7 +662,9 @@ export async function aiGenerateQuestions(
   sourceName: string,
   settings: SmartImportSettings
 ) {
-  const count = Math.max(1, Math.min(50, Number(settings.count || 10)));
+  const count = Math.max(1, Math.min(100, Number(settings.count || 10)));
+  const chunks = chunkDocumentEvenly(sourceText, 36_000, count > 30 ? 4 : 3);
+  const perChunkBase = Math.max(1, Math.ceil(count / chunks.length));
 
   const system = [
     "You create DRAFT questions for the Ibemhal IAS competitive-exam mock-test system.",
@@ -503,47 +673,67 @@ export async function aiGenerateQuestions(
     "Every question must be answerable from the supplied source.",
     "Create plausible distractors that do not require outside facts to evaluate.",
     "Provide a concise explanation grounded in the source.",
+    "Follow any custom_instructions from the teacher strictly when provided.",
     "The output is a draft for teacher verification, not automatically published.",
     "Return JSON only."
   ].join(" ");
 
-  const user = JSON.stringify({
-    task: "generate_mock_test_questions_from_source",
-    settings: {
-      count,
-      question_type: settings.questionType,
-      difficulty: settings.difficulty,
-      option_count: Math.max(2, Math.min(6, settings.optionCount || 4)),
-      language: settings.language || "English",
-      exam: settings.exam || null,
-      subject: settings.subject || null,
-      topic: settings.topic || null,
-    },
-    output_schema: {
-      questions: [{
-        question_type: "mcq_single|mcq_multiple|true_false|statement_based|assertion_reason|match_following|fill_blank|numeric_answer|paragraph_based",
-        question_text: "string",
-        paragraph_text: "string|null",
-        options: [{ option_key: "A", option_text: "string", is_correct: false }],
-        correct_answers: ["A"],
-        answer_text: "string|null",
-        answer_numeric: "number|null",
-        answer_tolerance: 0,
-        explanation: "string",
-        subject: "string|null",
-        topic: "string|null",
-        difficulty: "easy|medium|hard"
-      }]
-    },
-    source_text: sourceText.slice(0, 60000),
-  });
+  const results = await Promise.all(
+    chunks.map((chunk, idx) => {
+      const targetForChunk = idx === chunks.length - 1
+        ? Math.max(1, count - perChunkBase * (chunks.length - 1))
+        : perChunkBase;
 
-  const { parsed, servedBy, trace } = await aiJson<{ questions?: AiQuestion[] } | AiQuestion[]>(system, user);
-  const arr = Array.isArray(parsed) ? parsed : parsed.questions ?? [];
+      const user = JSON.stringify({
+        task: "generate_mock_test_questions_from_source",
+        section_index: `${idx + 1} of ${chunks.length}`,
+        custom_instructions: settings.customInstructions || null,
+        settings: {
+          count: targetForChunk,
+          question_type: settings.questionType,
+          difficulty: settings.difficulty,
+          option_count: Math.max(2, Math.min(6, settings.optionCount || 4)),
+          language: settings.language || "English",
+          exam: settings.exam || null,
+          subject: settings.subject || null,
+          topic: settings.topic || null,
+        },
+        output_schema: {
+          questions: [{
+            question_type: "mcq_single|mcq_multiple|true_false|statement_based|assertion_reason|match_following|fill_blank|numeric_answer|paragraph_based",
+            question_text: "string",
+            paragraph_text: "string|null",
+            options: [{ option_key: "A", option_text: "string", is_correct: false }],
+            correct_answers: ["A"],
+            answer_text: "string|null",
+            answer_numeric: "number|null",
+            answer_tolerance: 0,
+            explanation: "string",
+            subject: "string|null",
+            topic: "string|null",
+            difficulty: "easy|medium|hard"
+          }]
+        },
+        source_text: chunk,
+      });
+
+      return aiJson<{ questions?: AiQuestion[] } | AiQuestion[]>(system, user);
+    })
+  );
+
+  const combined: AiQuestion[] = [];
+  let servedBy: string | null = null;
+  let lastTrace: unknown[] = [];
+  for (const res of results) {
+    servedBy = res.servedBy;
+    lastTrace = res.trace;
+    const arr = Array.isArray(res.parsed) ? res.parsed : res.parsed.questions ?? [];
+    combined.push(...arr);
+  }
 
   return {
-    questions: normalizeAiQuestions(arr.slice(0, count), sourceName, settings, true),
+    questions: normalizeAiQuestions(combined.slice(0, count), sourceName, settings, true),
     servedBy,
-    trace
+    trace: lastTrace,
   };
 }

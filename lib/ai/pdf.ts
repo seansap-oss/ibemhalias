@@ -44,11 +44,20 @@ function extractTextFromContentStream(content: string): string {
   return out.join(" ");
 }
 
-export async function extractPdfTextAsync(buffer: ArrayBuffer): Promise<{
+export interface PdfExtractionResult {
   text: string;
   pages: number;
   method: "pdfjs" | "flate" | "raw" | "none";
-}> {
+  textPages: number;
+  imageOnlyPages: number;
+  ocrLayerDetected: boolean;
+  needsOcr: boolean;
+}
+
+export async function extractPdfTextAsync(
+  buffer: ArrayBuffer,
+  options: { startPage?: number; endPage?: number; includePageMarkers?: boolean } = {}
+): Promise<PdfExtractionResult> {
   try {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const loadingTask = pdfjs.getDocument({
@@ -57,32 +66,80 @@ export async function extractPdfTextAsync(buffer: ArrayBuffer): Promise<{
       useSystemFonts: true,
     });
     const doc = await loadingTask.promise;
-    const pageTexts: string[] = [];
+    const totalPages = doc.numPages || 1;
+    const fromPage = Math.max(1, Math.min(totalPages, options.startPage || 1));
+    const toPage = Math.max(fromPage, Math.min(totalPages, options.endPage || totalPages));
 
-    for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
+    const pageTexts: string[] = [];
+    let textPages = 0;
+    let imageOnlyPages = 0;
+
+    for (let pageNum = fromPage; pageNum <= toPage; pageNum++) {
       const page = await doc.getPage(pageNum);
       const content = await page.getTextContent();
       const strings = (content.items as Array<{ str?: string }>)
         .map((item) => item.str || "")
         .filter(Boolean);
-      if (strings.length) {
-        pageTexts.push(strings.join(" "));
+      const pageText = strings.join(" ").replace(/\s+/g, " ").trim();
+
+      if (pageText.length >= 25) {
+        textPages += 1;
+        pageTexts.push(
+          options.includePageMarkers ? `--- Page ${pageNum} ---\n${pageText}` : pageText
+        );
+      } else {
+        imageOnlyPages += 1;
+        if (pageText.length > 0) {
+          pageTexts.push(
+            options.includePageMarkers ? `--- Page ${pageNum} ---\n${pageText}` : pageText
+          );
+        }
       }
     }
 
-    const combined = pageTexts.join("\n").replace(/\s+/g, " ").trim();
+    const combined = pageTexts.join("\n\n").trim();
+    const checkedPages = toPage - fromPage + 1;
+    const wordCount = combined ? combined.split(/\s+/).length : 0;
+    const ocrLayerDetected = textPages > 0 && wordCount >= 15;
+    const needsOcr =
+      combined.length === 0 ||
+      wordCount < 20 ||
+      (imageOnlyPages > 0 && textPages / Math.max(1, checkedPages) < 0.5);
+
     if (combined.length > 0) {
       return {
-        text: combined.slice(0, 60_000),
-        pages: doc.numPages || 1,
+        text: combined.slice(0, 600_000),
+        pages: totalPages,
         method: "pdfjs",
+        textPages,
+        imageOnlyPages,
+        ocrLayerDetected,
+        needsOcr,
       };
     }
+
+    return {
+      text: "",
+      pages: totalPages,
+      method: "none",
+      textPages: 0,
+      imageOnlyPages: checkedPages,
+      ocrLayerDetected: false,
+      needsOcr: true,
+    };
   } catch {
     // Fall back to lightweight stream parser below.
   }
 
-  return extractPdfText(buffer);
+  const fallback = extractPdfText(buffer);
+  const wordCount = fallback.text ? fallback.text.split(/\s+/).length : 0;
+  return {
+    ...fallback,
+    textPages: wordCount >= 15 ? fallback.pages : 0,
+    imageOnlyPages: wordCount >= 15 ? 0 : fallback.pages,
+    ocrLayerDetected: wordCount >= 15,
+    needsOcr: wordCount < 20,
+  };
 }
 
 export function extractPdfText(buffer: ArrayBuffer): {

@@ -25,11 +25,12 @@ async function callProvider(
   provider: AIProvider,
   system: string,
   user: string,
-  jsonMode: boolean
+  jsonMode: boolean,
+  timeoutMs: number = REQUEST_TIMEOUT_MS
 ): Promise<{ text: string; httpStatus: number }> {
   const apiKey = process.env[provider.envKey] as string;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(provider.endpoint, {
@@ -92,9 +93,9 @@ function classify(error: unknown): {
 export async function runWithFallback(
   system: string,
   user: string,
-  options: { jsonMode?: boolean; startTier?: number } = {}
+  options: { jsonMode?: boolean; startTier?: number; timeoutMs?: number } = {}
 ): Promise<RouterResult> {
-  const { jsonMode = false, startTier = 1 } = options;
+  const { jsonMode = false, startTier = 1, timeoutMs = REQUEST_TIMEOUT_MS } = options;
   const trace: FallbackEvent[] = [];
 
   const chain = PROVIDERS.filter((p) => p.tier >= startTier).sort(
@@ -116,7 +117,7 @@ export async function runWithFallback(
     }
 
     try {
-      const { text, httpStatus } = await callProvider(provider, system, user, jsonMode);
+      const { text, httpStatus } = await callProvider(provider, system, user, jsonMode, timeoutMs);
       trace.push({
         tier: provider.tier,
         provider: provider.name,
