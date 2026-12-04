@@ -10,8 +10,9 @@ export type ChatActor = {
   userId: string;
   fullName: string;
   username: string;
-  role: "student" | "instructor" | "admin";
+  role: "student" | "instructor" | "admin" | "director" | "super_admin";
   isAdmin: boolean;
+  canViewAllDms: boolean;
 };
 
 export function chatService() {
@@ -19,28 +20,28 @@ export function chatService() {
 }
 
 export async function chatActor(request: NextRequest): Promise<ChatActor | null> {
-  const wantsAdmin =
-    request.headers.get("x-ibemhal-admin") === "1";
+  const wantsAdmin = request.headers.get("x-ibemhal-admin") === "1";
 
   if (wantsAdmin) {
-    const token = request.cookies.get(
-      getAdminCookieName()
-    )?.value;
+    const token = request.cookies.get(getAdminCookieName())?.value;
     const admin = await verifyAdminSessionToken(token);
     if (admin) {
       return {
         userId: `admin:${admin.email}`,
         fullName: "Ibemhal IAS Admin",
-        username: "ibemhal_admin",
-        role: "admin",
+        username: "admin",
+        role: "super_admin",
         isAdmin: true,
+        canViewAllDms: true,
       };
     }
   }
 
   try {
     const session = await createSessionClient();
-    const { data: { user } } = await session.auth.getUser();
+    const {
+      data: { user },
+    } = await session.auth.getUser();
     if (user) {
       const service = chatService();
       const { data: profile } = await service
@@ -49,29 +50,33 @@ export async function chatActor(request: NextRequest): Promise<ChatActor | null>
         .eq("id", user.id)
         .maybeSingle();
       if (profile) {
-        const fallback = String(
-          profile.student_code ||
-          profile.email?.split("@")[0] ||
-          "student"
-        )
+        const rawName = String(profile.full_name || profile.email || "Student").trim();
+        const fallback = String(profile.student_code || profile.email?.split("@")[0] || "student")
           .toLowerCase()
           .replace(/[^a-z0-9_]+/g, "_");
 
+        const rawRole = String(profile.role || "student");
+        const role: ChatActor["role"] =
+          rawRole === "director"
+            ? "director"
+            : rawRole === "super_admin"
+              ? "super_admin"
+              : rawRole === "admin" || rawRole === "content_admin"
+                ? "admin"
+                : rawRole === "instructor"
+                  ? "instructor"
+                  : "student";
+
+        const isAdmin = ["admin", "director", "super_admin"].includes(role);
+        const canViewAllDms = ["admin", "director", "super_admin"].includes(role);
+
         return {
           userId: user.id,
-          fullName:
-            profile.full_name ||
-            profile.email ||
-            "Student",
-          username:
-            profile.chat_username || fallback,
-          role:
-            profile.role === "instructor"
-              ? "instructor"
-              : profile.role === "admin"
-                ? "admin"
-                : "student",
-          isAdmin: profile.role === "admin",
+          fullName: rawName,
+          username: profile.chat_username || fallback,
+          role,
+          isAdmin,
+          canViewAllDms,
         };
       }
     }
@@ -81,8 +86,12 @@ export async function chatActor(request: NextRequest): Promise<ChatActor | null>
 }
 
 export async function canAccessChatRoom(client: any, actor: ChatActor, room: any) {
-  if (actor.isAdmin) return true;
+  if (actor.isAdmin || actor.canViewAllDms) return true;
   if (room.room_type === "community") return true;
+  if (room.room_type === "dm") {
+    const slug = String(room.slug || "");
+    return slug.includes(actor.userId);
+  }
   if (room.room_type === "live_class" && room.live_class_id) {
     const { data } = await client
       .from("live_class_assignments")

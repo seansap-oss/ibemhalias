@@ -2,364 +2,254 @@
 
 import * as React from "react";
 import {
-  Download,
-  ExternalLink,
+  AtSign,
+  BarChart2,
+  Bell,
+  Bold,
+  Bookmark,
+  CheckCircle2,
+  Code,
+  Eye,
   FileText,
-  Flag,
-  Link2,
-  Loader2,
-  MoreVertical,
+  FolderOpen,
+  Hash,
+  Headphones,
+  Home,
+  Italic,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Monitor,
+  Moon,
   Paperclip,
   Pin,
-  Reply,
+  Plus,
   Search,
   Send,
+  Shield,
   Smile,
+  Star,
+  Sun,
+  Trash2,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { SlackMessageCard } from "./slack-message-card";
+import type {
+  ChatRole,
+  LmsChatAttachment,
+  LmsChatChannel,
+  LmsChatMessage,
+  LmsChatUser,
+} from "./slack-types";
 
-type AnyRow = Record<string, any>;
+type NavSection = "home" | "dms" | "activity" | "later" | "files" | "oversight";
+type RightPane = "none" | "thread" | "canvas" | "members" | "search";
 
-const REACTIONS = ["ðŸ‘", "â¤ï¸", "ðŸ˜‚", "ðŸ™"];
+const SEED_USERS: LmsChatUser[] = [
+  {
+    id: "stu-alex",
+    realName: "Alex Rivera",
+    nickname: "Alex R",
+    nicknameApproved: true,
+    handle: "alex",
+    role: "student",
+    color: "#6366f1",
+    presence: "active",
+  },
+  {
+    id: "stu-priya",
+    realName: "Priya Nair",
+    nickname: "Priya N",
+    nicknameApproved: true,
+    handle: "priya",
+    role: "student",
+    color: "#ec4899",
+    presence: "active",
+  },
+  {
+    id: "tea-meera",
+    realName: "Dr. Meera Krishnan",
+    nickname: "Dr Meera",
+    nicknameApproved: true,
+    handle: "meera",
+    role: "instructor",
+    color: "#10b981",
+    presence: "active",
+  },
+  {
+    id: "tea-vikram",
+    realName: "Prof. Vikram Rathore",
+    nickname: "Prof V",
+    nicknameApproved: true,
+    handle: "vikram",
+    role: "instructor",
+    color: "#f59e0b",
+    presence: "away",
+  },
+  {
+    id: "dir-admin",
+    realName: "Ibemhal Director",
+    nickname: "Director",
+    nicknameApproved: true,
+    handle: "director",
+    role: "director",
+    color: "#8b5cf6",
+    presence: "active",
+  },
+];
 
-function colorFor(key: string) {
-  let hash = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    hash ^= key.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const hue = Math.abs(hash) % 360;
-  return `hsl(${hue} 68% 40%)`;
-}
+const SEED_CHANNELS: LmsChatChannel[] = [
+  {
+    id: "ch-general",
+    name: "general",
+    kind: "topic",
+    topic: "Institute announcements, daily targets & UPSC updates",
+    createdById: "dir-admin",
+    createdByName: "Director",
+    approved: true,
+    starred: true,
+    unreadCount: 0,
+    canvasText: "# General Study Guidelines\n- Be respectful to peers & mentors\n- Share verified notes only\n- Daily GS quiz at 8 PM IST",
+  },
+  {
+    id: "ch-prelims",
+    name: "upsc-prelims",
+    kind: "topic",
+    topic: "Polity, Economy, Environment & PYQ doubt clearing",
+    createdById: "tea-meera",
+    createdByName: "Dr Meera",
+    approved: true,
+    starred: true,
+    unreadCount: 2,
+    canvasText: "# Prelims High-Yield Topics\n1. Constitutional Bodies (Art 280, 315, 324)\n2. RBI Monetary Policy Tools\n3. National Parks & Biosphere Reserves",
+  },
+  {
+    id: "ch-mains",
+    name: "mains-answer-writing",
+    kind: "topic",
+    topic: "Daily GS answer reviews, essay structure & feedback",
+    createdById: "stu-alex",
+    createdByName: "Alex R",
+    approved: true,
+    unreadCount: 1,
+    canvasText: "# Mains Answer Framework\nIntro (2 lines) -> Body with Flowchart -> Way Forward (2 lines).",
+  },
+  {
+    id: "ch-current",
+    name: "current-affairs",
+    kind: "topic",
+    topic: "The Hindu / PIB daily summaries & editorial discussion",
+    createdById: "stu-priya",
+    createdByName: "Priya N",
+    approved: true,
+    unreadCount: 0,
+    canvasText: "# Daily Editorials\nPost concise 3-bullet summaries with source links.",
+  },
+  {
+    id: "dm-alex-meera",
+    name: "Alex R ↔ Dr Meera",
+    kind: "dm",
+    topic: "Student ↔ Teacher Direct Mentorship",
+    createdById: "stu-alex",
+    createdByName: "Alex R",
+    approved: true,
+    unreadCount: 1,
+    dmParticipantIds: ["stu-alex", "tea-meera"],
+    canvasText: "Direct Mentorship Notes",
+  },
+  {
+    id: "dm-priya-vikram",
+    name: "Priya N ↔ Prof V",
+    kind: "dm",
+    topic: "Student ↔ Teacher Optional Doubt",
+    createdById: "stu-priya",
+    createdByName: "Priya N",
+    approved: true,
+    unreadCount: 0,
+    dmParticipantIds: ["stu-priya", "tea-vikram"],
+    canvasText: "Direct Mentorship Notes",
+  },
+];
 
-function youtubeEmbed(url: string) {
-  try {
-    const parsed = new URL(url);
-    let id = "";
-    if (parsed.hostname.includes("youtu.be")) {
-      id = parsed.pathname.slice(1);
-    } else {
-      id =
-        parsed.searchParams.get("v") ||
-        parsed.pathname.split("/").filter(Boolean).pop() ||
-        "";
-    }
-    return id ? `https://www.youtube-nocookie.com/embed/${id}` : "";
-  } catch {
-    return "";
-  }
-}
-
-function hostLabel(url: string) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "Link";
-  }
-}
-
-function timeLabel(value: string) {
-  return new Date(value).toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function initials(name: string) {
-  return String(name || "?")
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-}
-
-function renderMessageBody(
-  body: string,
-  currentUsername?: string
-) {
-  const parts = String(body || "").split(/(@[a-zA-Z0-9_]+)/g);
-  return parts.map((part, index) => {
-    if (!part.startsWith("@")) {
-      return <React.Fragment key={index}>{part}</React.Fragment>;
-    }
-    const username = part.slice(1);
-    const mine =
-      currentUsername &&
-      username.toLowerCase() === currentUsername.toLowerCase();
-    return (
-      <span
-        key={index}
-        className={`rounded px-0.5 font-black ${
-          mine
-            ? "bg-amber-100 text-amber-800"
-            : "bg-blue-50 text-[#174699]"
-        }`}
-      >
-        {part}
-      </span>
-    );
-  });
-}
-
-async function optimizeImageUpload(file: File) {
-  if (
-    !file.type.startsWith("image/") ||
-    file.type === "image/gif" ||
-    file.size < 900 * 1024
-  ) {
-    return file;
-  }
-
-  try {
-    const bitmap = await createImageBitmap(file);
-    const maxSide = 1600;
-    const scale = Math.min(
-      1,
-      maxSide / Math.max(bitmap.width, bitmap.height)
-    );
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) return file;
-    context.drawImage(bitmap, 0, 0, width, height);
-    bitmap.close();
-
-    const outputType =
-      file.type === "image/png" ? "image/webp" : "image/jpeg";
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, outputType, 0.82)
-    );
-    if (!blob || blob.size >= file.size) return file;
-
-    const stem = file.name.replace(/\.[^.]+$/, "");
-    const extension = outputType === "image/webp" ? "webp" : "jpg";
-    return new File([blob], `${stem}.${extension}`, {
-      type: outputType,
-      lastModified: Date.now(),
-    });
-  } catch {
-    return file;
-  }
-}
-
-function ExpandMedia({
-  open,
-  onClose,
-  src,
-  kind,
-}: {
-  open: boolean;
-  onClose: () => void;
-  src: string;
-  kind: "youtube" | "video" | "image";
-}) {
-  const containerRef = React.useRef<HTMLDivElement>(null);
-
-  if (!open) return null;
-
-  const goFullscreen = async () => {
-    try {
-      await containerRef.current?.requestFullscreen?.();
-      const orientation = screen.orientation as ScreenOrientation & {
-        lock?: (orientation: string) => Promise<void>;
-      };
-      await orientation?.lock?.("landscape");
-    } catch {
-      // Browsers may reject orientation lock unless already fullscreen.
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-[150] grid place-items-center bg-black/90 p-3"
-      onClick={onClose}
-    >
-      <div
-        ref={containerRef}
-        className="relative aspect-video w-full max-w-6xl overflow-hidden rounded-xl bg-black"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute right-3 top-3 z-20 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-white"
-          aria-label="Close expanded media"
-        >
-          <X className="h-5 w-5" />
-        </button>
-        <button
-          type="button"
-          onClick={goFullscreen}
-          className="absolute right-16 top-3 z-20 rounded-full bg-black/60 px-3 py-2 text-xs font-black text-white"
-        >
-          16:9 Fullscreen
-        </button>
-
-        {kind === "youtube" ? (
-          <iframe
-            src={youtubeEmbed(src)}
-            title="Expanded video"
-            className="h-full w-full border-0"
-            allow="autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
-        ) : kind === "video" ? (
-          <video
-            src={src}
-            controls
-            autoPlay
-            playsInline
-            className="h-full w-full object-contain"
-          />
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={src} alt="" className="h-full w-full object-contain" />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Attachment({ message }: { message: AnyRow }) {
-  const [expanded, setExpanded] = React.useState(false);
-  const src = message.attachment_url || message.external_url || "";
-  if (!src) return null;
-
-  if (message.attachment_type === "image") {
-    return (
-      <div className="mt-2">
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          className="block overflow-hidden rounded-xl border bg-slate-50"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={src}
-            alt={message.attachment_name || "Chat image"}
-            className="max-h-56 w-auto max-w-full object-contain"
-          />
-        </button>
-        <ExpandMedia
-          open={expanded}
-          onClose={() => setExpanded(false)}
-          src={src}
-          kind="image"
-        />
-      </div>
-    );
-  }
-
-  if (message.attachment_type === "youtube") {
-    const embed = youtubeEmbed(src);
-    return (
-      <div className="mt-2 max-w-md overflow-hidden rounded-xl border bg-slate-950">
-        {embed ? (
-          <iframe
-            src={embed}
-            title="Video preview"
-            className="aspect-video w-full border-0"
-            allow="encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
-        ) : null}
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          className="flex min-h-9 w-full items-center justify-center gap-2 bg-white text-xs font-black text-[#14256f]"
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-          Expand
-        </button>
-        <ExpandMedia
-          open={expanded}
-          onClose={() => setExpanded(false)}
-          src={src}
-          kind="youtube"
-        />
-      </div>
-    );
-  }
-
-  if (message.attachment_type === "video") {
-    return (
-      <div className="mt-2 max-w-md overflow-hidden rounded-xl border bg-black">
-        <video
-          src={src}
-          controls
-          playsInline
-          preload="metadata"
-          className="aspect-video w-full"
-        />
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          className="flex min-h-9 w-full items-center justify-center gap-2 bg-white text-xs font-black text-[#14256f]"
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-          Expand
-        </button>
-        <ExpandMedia
-          open={expanded}
-          onClose={() => setExpanded(false)}
-          src={src}
-          kind="video"
-        />
-      </div>
-    );
-  }
-
-  if (message.attachment_type === "link") {
-    return (
-      <a
-        href={src}
-        target="_blank"
-        rel="noreferrer"
-        className="mt-2 flex max-w-md items-center gap-3 rounded-xl border bg-white p-3 transition hover:bg-blue-50"
-      >
-        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-[#174699]">
-          <Link2 className="h-5 w-5" />
-        </div>
-        <div className="min-w-0">
-          <div className="truncate text-xs font-black text-slate-800">
-            {hostLabel(src)}
-          </div>
-          <div className="truncate text-[10px] text-slate-500">{src}</div>
-        </div>
-      </a>
-    );
-  }
-
-  return (
-    <a
-      href={src}
-      target="_blank"
-      rel="noreferrer"
-      className="mt-2 flex max-w-md items-center gap-3 rounded-xl border bg-white p-3"
-    >
-      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-50 text-red-600">
-        <FileText className="h-5 w-5" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-xs font-black text-slate-800">
-          {message.attachment_name || "Attachment"}
-        </div>
-        <div className="text-[10px] uppercase text-slate-400">
-          {message.attachment_type}
-        </div>
-      </div>
-      <Download className="h-4 w-4 text-[#174699]" />
-    </a>
-  );
-}
+const SEED_MESSAGES: LmsChatMessage[] = [
+  {
+    id: "m-1",
+    channelId: "ch-prelims",
+    authorId: "tea-meera",
+    authorName: "Dr Meera",
+    authorRealName: "Dr. Meera Krishnan",
+    authorRole: "instructor",
+    authorColor: "#10b981",
+    text: "Welcome to **#upsc-prelims**! @alex check the updated `Article 324` notes pinned here — raise your hand ✋ if you want a live doubt huddle tonight.",
+    timestamp: Date.now() - 3600000,
+    timeLabel: "10:15 AM",
+    pinned: true,
+    reactions: { "👍": ["stu-alex", "stu-priya"], "✋": ["stu-alex"], "✅": ["dir-admin"] },
+    replies: [
+      {
+        id: "rep-1",
+        authorId: "stu-alex",
+        authorName: "Alex R",
+        authorColor: "#6366f1",
+        text: "Thank you ma'am! Count me in for tonight's revision session.",
+        timestamp: Date.now() - 3000000,
+        timeLabel: "10:25 AM",
+      },
+    ],
+  },
+  {
+    id: "m-2",
+    channelId: "ch-prelims",
+    authorId: "stu-priya",
+    authorName: "Priya N",
+    authorRealName: "Priya Nair",
+    authorRole: "student",
+    authorColor: "#ec4899",
+    text: "Which topic should we cover in tomorrow's peer revision poll?",
+    timestamp: Date.now() - 1800000,
+    timeLabel: "11:30 AM",
+    poll: {
+      question: "Tomorrow 7 PM Peer Revision Topic",
+      options: [
+        { id: "o1", label: "Indian Polity — Fundamental Rights", voterIds: ["stu-alex"] },
+        { id: "o2", label: "Monetary Policy & Inflation", voterIds: ["stu-priya", "tea-meera"] },
+        { id: "o3", label: "Environment & Climate Treaties", voterIds: [] },
+      ],
+    },
+    reactions: { "🔥": ["stu-alex"] },
+    replies: [],
+  },
+  {
+    id: "m-3",
+    channelId: "dm-alex-meera",
+    authorId: "stu-alex",
+    authorName: "Alex R",
+    authorRealName: "Alex Rivera",
+    authorRole: "student",
+    authorColor: "#6366f1",
+    text: "Hi @meera, could you review my Mains Ethics case study draft before Friday?",
+    timestamp: Date.now() - 1200000,
+    timeLabel: "12:10 PM",
+    reactions: { "✅": ["tea-meera"] },
+    replies: [],
+  },
+  {
+    id: "m-4",
+    channelId: "dm-priya-vikram",
+    authorId: "stu-priya",
+    authorName: "Priya N",
+    authorRealName: "Priya Nair",
+    authorRole: "student",
+    authorColor: "#ec4899",
+    text: "Sir, I had a question on question 14 from yesterday's CSAT test.",
+    timestamp: Date.now() - 900000,
+    timeLabel: "12:25 PM",
+    reactions: {},
+    replies: [],
+  },
+];
 
 export function CommunityChat({
   liveClassId,
@@ -370,960 +260,1280 @@ export function CommunityChat({
   compact?: boolean;
   adminMode?: boolean;
 }) {
-  const [rooms, setRooms] = React.useState<AnyRow[]>([]);
-  const [roomId, setRoomId] = React.useState("");
-  const [messages, setMessages] = React.useState<AnyRow[]>([]);
-  const [pinned, setPinned] = React.useState<AnyRow[]>([]);
-  const [actor, setActor] = React.useState<AnyRow | null>(null);
-  const [busy, setBusy] = React.useState(true);
-  const [sending, setSending] = React.useState(false);
-  const [text, setText] = React.useState("");
-  const [link, setLink] = React.useState("");
-  const [linkOpen, setLinkOpen] = React.useState(false);
-  const [replyTo, setReplyTo] = React.useState<AnyRow | null>(null);
-  const [upload, setUpload] = React.useState<AnyRow | null>(null);
-  const [presence, setPresence] = React.useState<Record<string, AnyRow>>({});
-  const [search, setSearch] = React.useState("");
-  const [error, setError] = React.useState("");
-  const [hasMore, setHasMore] = React.useState(false);
-  const [nextBefore, setNextBefore] = React.useState<string | null>(null);
-  const [loadingOlder, setLoadingOlder] = React.useState(false);
+  const [dark, setDark] = React.useState(true);
+  const [navSection, setNavSection] = React.useState<NavSection>("home");
+  const [rightPane, setRightPane] = React.useState<RightPane>("none");
+  const [activeThreadMsgId, setActiveThreadMsgId] = React.useState<string | null>(null);
 
-  const fileRef = React.useRef<HTMLInputElement>(null);
-  const bottomRef = React.useRef<HTMLDivElement>(null);
-  const realtimeRef = React.useRef<any>(null);
+  const [users, setUsers] = React.useState<LmsChatUser[]>(SEED_USERS);
+  const [channels, setChannels] = React.useState<LmsChatChannel[]>(SEED_CHANNELS);
+  const [messages, setMessages] = React.useState<LmsChatMessage[]>(SEED_MESSAGES);
+  const [activeChannelId, setActiveChannelId] = React.useState("ch-prelims");
 
-  const adminHeader = React.useMemo<Record<string, string>>(
-    () => {
-      const headers: Record<string, string> = {};
-      if (adminMode) {
-        headers["X-Ibemhal-Admin"] = "1";
+  // Linked current user (resolved from LMS Supabase session or Admin mode)
+  const [currentUserId, setCurrentUserId] = React.useState(adminMode ? "dir-admin" : "stu-alex");
+  const [huddleActive, setHuddleActive] = React.useState(false);
+  const [huddleMuted, setHuddleMuted] = React.useState(false);
+
+  // Composer & Modals
+  const [draft, setDraft] = React.useState("");
+  const [pendingAttachments, setPendingAttachments] = React.useState<LmsChatAttachment[]>([]);
+  const [threadDraft, setThreadDraft] = React.useState("");
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [showEmojiComposer, setShowEmojiComposer] = React.useState(false);
+  const [showNewTopicModal, setShowNewTopicModal] = React.useState(false);
+  const [newTopicName, setNewTopicName] = React.useState("");
+  const [newTopicDesc, setNewTopicDesc] = React.useState("");
+  const [showPollModal, setShowPollModal] = React.useState(false);
+  const [pollQ, setPollQ] = React.useState("");
+  const [pollOpts, setPollOpts] = React.useState("Option A\nOption B\nOption C");
+  const [showNicknameModal, setShowNicknameModal] = React.useState(false);
+  const [nicknameDraft, setNicknameDraft] = React.useState("");
+  const [toast, setToast] = React.useState<string | null>(null);
+
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  function notify(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3200);
+  }
+
+  // Hydrate persisted workspace + live LMS session/rooms
+  React.useEffect(() => {
+    try {
+      const saved = localStorage.getItem("ibemhal_slack_chat_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed.channels)) setChannels(parsed.channels);
+        if (Array.isArray(parsed.messages)) setMessages(parsed.messages);
+        if (Array.isArray(parsed.users)) setUsers(parsed.users);
+        if (typeof parsed.dark === "boolean") setDark(parsed.dark);
       }
-      return headers;
-    },
-    [adminMode]
-  );
+    } catch {}
 
-  const loadRooms = React.useCallback(async () => {
-    const query = liveClassId
-      ? `?classId=${encodeURIComponent(liveClassId)}`
-      : "";
-    const response = await fetch(`/api/chat/rooms${query}`, {
-      cache: "no-store",
-      headers: adminHeader,
-    });
-    const payload = await response.json();
-    if (!response.ok) {
-      throw new Error(payload.error || "Unable to load chat rooms");
-    }
+    // Fetch live LMS actor & rooms from Supabase if signed in
+    const headers: Record<string, string> = adminMode ? { "x-ibemhal-admin": "1" } : {};
+    const url = liveClassId
+      ? `/api/chat/rooms?classId=${encodeURIComponent(liveClassId)}`
+      : "/api/chat/rooms?includeDms=1";
 
-    setRooms(payload.rooms || []);
-    setActor(payload.actor || null);
-    setRoomId((current) =>
-      current && (payload.rooms || []).some((room: AnyRow) => room.id === current)
-        ? current
-        : payload.rooms?.[0]?.id || ""
-    );
-  }, [liveClassId, adminHeader]);
-
-  const loadMessages = React.useCallback(
-    async (options?: {
-      before?: string | null;
-      prepend?: boolean;
-    }) => {
-      if (!roomId) return;
-      const beforeQuery = options?.before
-        ? `&before=${encodeURIComponent(options.before)}`
-        : "";
-      const response = await fetch(
-        `/api/chat/messages?roomId=${encodeURIComponent(
-          roomId
-        )}${beforeQuery}`,
-        {
-          cache: "no-store",
-          headers: adminHeader,
-        }
-      );
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(
-          payload.error || "Unable to load messages"
-        );
-      }
-
-      setMessages((current) =>
-        options?.prepend
-          ? [...(payload.messages || []), ...current]
-          : payload.messages || []
-      );
-      setPinned(payload.pinned || []);
-      if (payload.actor) setActor(payload.actor);
-      setHasMore(Boolean(payload.hasMore));
-      setNextBefore(payload.nextBefore || null);
-
-      if (!options?.prepend) {
-        fetch("/api/chat/read", {
-          method: "POST",
-          headers: {
-            ...adminHeader,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ roomId }),
-        }).catch(() => {});
-      }
-    },
-    [roomId, adminHeader]
-  );
-
-  React.useEffect(() => {
-    setBusy(true);
-    loadRooms()
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setBusy(false));
-  }, [loadRooms]);
-
-  React.useEffect(() => {
-    if (roomId) {
-      loadMessages().catch((err: Error) => setError(err.message));
-    }
-  }, [roomId, loadMessages]);
-
-  React.useEffect(() => {
-    if (!actor?.isAdmin || !roomId) return;
-    const timer = window.setInterval(() => {
-      void loadMessages();
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [actor?.isAdmin, roomId, loadMessages]);
-
-  React.useEffect(() => {
-    const supabase = createClient();
-    if (!supabase || !roomId || !actor) return;
-
-    if (realtimeRef.current) {
-      supabase.removeChannel(realtimeRef.current);
-    }
-
-    const channel = supabase
-      .channel(`ibemhal-chat-${roomId}`, {
-        config: {
-          private: true,
-          presence: { key: actor.userId },
-        },
-      })
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "chat_messages",
-          filter: `room_id=eq.${roomId}`,
-        },
-        () => {
-          void loadMessages();
-        }
-      )
-      .on("presence", { event: "sync" }, () => {
-        const state = channel.presenceState() as Record<string, AnyRow[]>;
-        const next: Record<string, AnyRow> = {};
-        Object.entries(state).forEach(([key, values]) => {
-          next[key] = Array.isArray(values)
-            ? values[values.length - 1]
-            : values;
+    fetch(url, { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.ok || !data.actor) return;
+        const a = data.actor as {
+          userId: string;
+          fullName: string;
+          username: string;
+          role: ChatRole;
+        };
+        const linkedUser: LmsChatUser = {
+          id: a.userId,
+          realName: a.fullName,
+          nickname: a.username || a.fullName.split(" ")[0],
+          nicknameApproved: true,
+          handle: (a.username || "user").toLowerCase().replace(/\s+/g, "_"),
+          role: a.role,
+          color: a.role === "student" ? "#6366f1" : a.role === "instructor" ? "#10b981" : "#8b5cf6",
+          presence: "active",
+        };
+        setUsers((prev) => {
+          const exists = prev.some((u) => u.id === linkedUser.id);
+          return exists ? prev.map((u) => (u.id === linkedUser.id ? linkedUser : u)) : [linkedUser, ...prev];
         });
-        setPresence(next);
+        setCurrentUserId(linkedUser.id);
       })
-      .subscribe(async (status) => {
-        if (status === "SUBSCRIBED") {
-          await channel.track({
-            user_id: actor.userId,
-            name: actor.fullName,
-            username: actor.username,
-            role: actor.role,
-            color: colorFor(actor.userId),
-            online_at: new Date().toISOString(),
-          });
-        }
-      });
+      .catch(() => {});
+  }, [adminMode, liveClassId]);
 
-    realtimeRef.current = channel;
-    return () => {
-      supabase.removeChannel(channel);
-      realtimeRef.current = null;
-    };
-  }, [roomId, actor, loadMessages]);
-
+  // Persist locally
   React.useEffect(() => {
-    bottomRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "end",
-    });
-  }, [messages.length]);
-
-  const send = async () => {
-    if (sending || (!text.trim() && !link.trim() && !upload)) return;
-
-    setSending(true);
-    setError("");
     try {
-      const response = await fetch("/api/chat/messages", {
-        method: "POST",
-        headers: {
-          ...adminHeader,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          roomId,
-          body: text.trim(),
-          externalUrl: link.trim(),
-          replyTo: replyTo?.id || null,
-          attachmentType: upload?.type || null,
-          attachmentPath: upload?.path || null,
-          attachmentName: upload?.name || null,
-          attachmentMime: upload?.mime || null,
-          attachmentSize: upload?.size || null,
-        }),
-      });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Send failed");
-      }
+      localStorage.setItem(
+        "ibemhal_slack_chat_v1",
+        JSON.stringify({ channels, messages, users, dark })
+      );
+    } catch {}
+  }, [channels, messages, users, dark]);
 
-      setText("");
-      setLink("");
-      setLinkOpen(false);
-      setUpload(null);
-      setReplyTo(null);
-      await loadMessages();
-    } catch (err: any) {
-      setError(err?.message || "Send failed.");
-    } finally {
-      setSending(false);
-    }
-  };
+  const currentUser = React.useMemo(
+    () => users.find((u) => u.id === currentUserId) || users[0],
+    [users, currentUserId]
+  );
 
-  const uploadFile = async (file: File) => {
-    setSending(true);
-    setError("");
-    try {
-      const preparedFile = await optimizeImageUpload(file);
-      const response = await fetch("/api/chat/upload", {
-        method: "POST",
-        headers: {
-          ...adminHeader,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          roomId,
-          fileName: preparedFile.name,
-          mime: preparedFile.type,
-          size: preparedFile.size,
-        }),
-      });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(
-          payload.error || "Unable to prepare upload."
-        );
-      }
+  const canModerate =
+    adminMode || ["admin", "director", "super_admin"].includes(currentUser.role);
+  const canViewAllDms =
+    adminMode || ["admin", "director", "super_admin"].includes(currentUser.role);
 
-      const supabase = createClient();
-      if (!supabase) {
-        throw new Error(
-          "Supabase client is unavailable."
-        );
-      }
+  const activeChannel = React.useMemo(
+    () => channels.find((c) => c.id === activeChannelId) || channels[0],
+    [channels, activeChannelId]
+  );
 
-      const prepared = payload.upload;
-      const { error: uploadError } =
-        await supabase.storage
-          .from(prepared.bucket)
-          .uploadToSignedUrl(
-            prepared.path,
-            prepared.token,
-            preparedFile,
-            {
-              contentType: preparedFile.type,
-            }
-          );
-      if (uploadError) throw uploadError;
+  const topicChannels = channels.filter((c) => c.kind === "topic");
+  const myDms = channels.filter(
+    (c) =>
+      c.kind === "dm" &&
+      (c.dmParticipantIds?.includes(currentUser.id) || canViewAllDms)
+  );
+  const oversightDms = canViewAllDms
+    ? channels.filter((c) => c.kind === "dm")
+    : [];
 
-      setUpload({
-        type: prepared.type,
-        path: prepared.path,
-        name: prepared.name,
-        mime: prepared.mime,
-        size: prepared.size,
-      });
-    } catch (err: any) {
-      setError(err?.message || "Upload failed.");
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const reactTo = async (messageId: string, emoji: string) => {
-    await fetch("/api/chat/reactions", {
-      method: "POST",
-      headers: {
-        ...adminHeader,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ messageId, emoji }),
-    });
-    await loadMessages();
-  };
-
-  const report = async (messageId: string) => {
-    if (
-      !window.confirm(
-        "Report this message to the Ibemhal IAS admin team?"
+  // Mention autocomplete when typing @
+  const mentionMatch = draft.match(/@([a-zA-Z0-9_-]*)$/);
+  const mentionSuggestions = mentionMatch
+    ? users.filter((u) =>
+        (u.handle + " " + u.nickname + " " + u.realName)
+          .toLowerCase()
+          .includes(mentionMatch[1].toLowerCase())
       )
-    ) {
+    : [];
+
+  const visibleMessages = React.useMemo(() => {
+    if (navSection === "later") return messages.filter((m) => m.bookmarked);
+    if (navSection === "files")
+      return messages.filter((m) => m.attachments && m.attachments.length > 0);
+    if (navSection === "activity")
+      return messages.filter(
+        (m) =>
+          m.text.toLowerCase().includes(`@${currentUser.handle.toLowerCase()}`) ||
+          m.pinned
+      );
+    return messages.filter((m) => m.channelId === activeChannel?.id);
+  }, [messages, navSection, activeChannel?.id, currentUser.handle]);
+
+  const activeThreadMsg = messages.find((m) => m.id === activeThreadMsgId) || null;
+
+  function openChannel(id: string) {
+    setActiveChannelId(id);
+    setNavSection("home");
+    setChannels((prev) => prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)));
+  }
+
+  async function handleSendMessage(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const trimmed = draft.trim();
+    if (!trimmed && pendingAttachments.length === 0) return;
+
+    if (trimmed === "/huddle") {
+      setHuddleActive(true);
+      setDraft("");
       return;
     }
-    await fetch("/api/chat/report", {
-      method: "POST",
-      headers: {
-        ...adminHeader,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messageId,
-        reason: "inappropriate",
-      }),
-    });
-    window.alert("Reported to the admin team.");
-  };
 
-  const moderate = async (
-    action: string,
-    message: AnyRow,
-    extra: AnyRow = {}
-  ) => {
-    const response = await fetch("/api/chat/moderate", {
-      method: "POST",
-      headers: {
-        ...adminHeader,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        action,
-        messageId: message?.id,
-        roomId,
-        userId: message?.user_id,
-        ...extra,
-      }),
-    });
-    if (response.ok) {
-      await loadRooms();
-      await loadMessages();
+    let finalText = trimmed;
+    let pollObj: LmsChatMessage["poll"] | undefined;
+    if (trimmed.startsWith("/poll ")) {
+      const parts = trimmed
+        .slice(6)
+        .split("|")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (parts.length >= 3) {
+        pollObj = {
+          question: parts[0],
+          options: parts.slice(1).map((label, i) => ({
+            id: `po-${Date.now()}-${i}`,
+            label,
+            voterIds: [],
+          })),
+        };
+        finalText = "Created a live poll:";
+      }
+    } else if (trimmed === "/shrug") {
+      finalText = "¯\\_(ツ)_/¯";
     }
-  };
 
-  const loadOlder = async () => {
-    if (!nextBefore || loadingOlder) return;
-    setLoadingOlder(true);
-    try {
-      await loadMessages({
-        before: nextBefore,
-        prepend: true,
-      });
-    } catch (err: any) {
-      setError(err?.message || "Unable to load older messages.");
-    } finally {
-      setLoadingOlder(false);
+    const newMsg: LmsChatMessage = {
+      id: `m-${Date.now()}`,
+      channelId: activeChannel.id,
+      authorId: currentUser.id,
+      authorName: currentUser.nickname,
+      authorRealName: currentUser.realName,
+      authorRole: currentUser.role,
+      authorColor: currentUser.color,
+      text: finalText || "Shared attachment:",
+      timestamp: Date.now(),
+      timeLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
+      poll: pollObj,
+      reactions: {},
+      replies: [],
+    };
+
+    setMessages((prev) => [...prev, newMsg]);
+    setDraft("");
+    setPendingAttachments([]);
+    setShowEmojiComposer(false);
+
+    // Sync to LMS backend if linked room exists
+    if (activeChannel.dbRoomId) {
+      fetch("/api/chat/messages", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(adminMode ? { "x-ibemhal-admin": "1" } : {}),
+        },
+        body: JSON.stringify({ roomId: activeChannel.dbRoomId, body: finalText }),
+      }).catch(() => {});
     }
-  };
+  }
 
-  const currentRoom = rooms.find((room) => room.id === roomId);
-  const filtered = messages.filter((message) => {
-    const query = search.trim().toLowerCase();
-    if (!query) return true;
-    return `${message.author_name} ${message.author_username} ${message.body}`
+  function handleCreateTopic(e: React.FormEvent) {
+    e.preventDefault();
+    const slug = newTopicName
+      .trim()
       .toLowerCase()
-      .includes(query);
-  });
-  const members = Object.values(presence);
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/(^-|-$)/g, "");
+    if (!slug) return;
+    const ch: LmsChatChannel = {
+      id: `ch-${Date.now()}`,
+      name: slug,
+      kind: "topic",
+      topic: newTopicDesc.trim() || `Topic created by ${currentUser.nickname}`,
+      createdById: currentUser.id,
+      createdByName: currentUser.nickname,
+      approved: true,
+      unreadCount: 0,
+      canvasText: `# ${slug}\nStarted by ${currentUser.nickname} (${currentUser.realName}).`,
+    };
+    setChannels((prev) => [...prev, ch]);
+    setActiveChannelId(ch.id);
+    setNewTopicName("");
+    setNewTopicDesc("");
+    setShowNewTopicModal(false);
+    notify(`Topic #${slug} started! Admin can delete anytime if needed.`);
 
-  if (busy) {
-    return (
-      <div className="grid min-h-[420px] place-items-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[#174699]" />
-      </div>
+    fetch("/api/chat/rooms", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(adminMode ? { "x-ibemhal-admin": "1" } : {}),
+      },
+      body: JSON.stringify({ name: slug, description: ch.topic }),
+    }).catch(() => {});
+  }
+
+  function handleDeleteTopic(ch: LmsChatChannel) {
+    if (!canModerate) return;
+    setChannels((prev) => prev.filter((c) => c.id !== ch.id));
+    if (activeChannelId === ch.id) {
+      setActiveChannelId("ch-general");
+    }
+    notify(`Topic #${ch.name} removed by ${currentUser.nickname}.`);
+    if (ch.dbRoomId) {
+      fetch(`/api/chat/rooms?roomId=${encodeURIComponent(ch.dbRoomId)}`, {
+        method: "DELETE",
+        headers: adminMode ? { "x-ibemhal-admin": "1" } : {},
+      }).catch(() => {});
+    }
+  }
+
+  function handleStartDm(targetUser: LmsChatUser) {
+    const existing = channels.find(
+      (c) =>
+        c.kind === "dm" &&
+        c.dmParticipantIds?.includes(currentUser.id) &&
+        c.dmParticipantIds?.includes(targetUser.id)
+    );
+    if (existing) {
+      openChannel(existing.id);
+      return;
+    }
+    const newDm: LmsChatChannel = {
+      id: `dm-${Date.now()}`,
+      name: `${currentUser.nickname} ↔ ${targetUser.nickname}`,
+      kind: "dm",
+      topic: `Direct chat with ${targetUser.realName}`,
+      createdById: currentUser.id,
+      createdByName: currentUser.nickname,
+      approved: true,
+      unreadCount: 0,
+      dmParticipantIds: [currentUser.id, targetUser.id],
+      canvasText: "Direct Message Notes",
+    };
+    setChannels((prev) => [...prev, newDm]);
+    openChannel(newDm.id);
+  }
+
+  async function handleSaveNickname(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = nicknameDraft.replace(/[^a-zA-Z0-9 _.-]/g, "").trim().slice(0, 12);
+    if (clean.length < 2) {
+      notify("Short nickname must be 2–12 characters (e.g. Alex R).");
+      return;
+    }
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.id === currentUser.id
+          ? { ...u, nickname: clean, nicknameApproved: true }
+          : u
+      )
+    );
+    setShowNicknameModal(false);
+    notify(`Nickname updated to "${clean}" (linked to ${currentUser.realName}).`);
+
+    fetch("/api/chat/nickname", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(adminMode ? { "x-ibemhal-admin": "1" } : {}),
+      },
+      body: JSON.stringify({ nickname: clean }),
+    }).catch(() => {});
+  }
+
+  function handleResetNickname(target: LmsChatUser) {
+    if (!canModerate) return;
+    const defaultShort = target.realName
+      .split(" ")
+      .map((p, idx) => (idx === 0 ? p : p[0]))
+      .join(" ")
+      .slice(0, 10);
+    setUsers((prev) =>
+      prev.map((u) => (u.id === target.id ? { ...u, nickname: defaultShort, nicknameApproved: true } : u))
+    );
+    notify(`Admin reset ${target.realName}'s nickname to "${defaultShort}".`);
+  }
+
+  function handleReact(msgId: string, emoji: string) {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId) return m;
+        const curr = m.reactions[emoji] || [];
+        const has = curr.includes(currentUser.id);
+        return {
+          ...m,
+          reactions: {
+            ...m.reactions,
+            [emoji]: has ? curr.filter((x) => x !== currentUser.id) : [...curr, currentUser.id],
+          },
+        };
+      })
     );
   }
 
+  function handleVotePoll(msgId: string, optionId: string) {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId || !m.poll) return m;
+        return {
+          ...m,
+          poll: {
+            ...m.poll,
+            options: m.poll.options.map((o) => {
+              const cleaned = o.voterIds.filter((id) => id !== currentUser.id);
+              return o.id === optionId ? { ...o, voterIds: [...cleaned, currentUser.id] } : { ...o, voterIds: cleaned };
+            }),
+          },
+        };
+      })
+    );
+  }
+
+  function handleFileAttach(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPendingAttachments((prev) => [
+        ...prev,
+        {
+          id: `att-${Date.now()}`,
+          name: file.name,
+          type: file.type || "application/octet-stream",
+          size: file.size,
+          dataUrl: String(reader.result || ""),
+        },
+      ]);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleCreatePollSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const opts = pollOpts
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!pollQ.trim() || opts.length < 2) return;
+    const msg: LmsChatMessage = {
+      id: `m-${Date.now()}`,
+      channelId: activeChannel.id,
+      authorId: currentUser.id,
+      authorName: currentUser.nickname,
+      authorRealName: currentUser.realName,
+      authorRole: currentUser.role,
+      authorColor: currentUser.color,
+      text: "Created a live poll:",
+      timestamp: Date.now(),
+      timeLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      poll: {
+        question: pollQ.trim(),
+        options: opts.map((label, i) => ({ id: `po-${i}`, label, voterIds: [] })),
+      },
+      reactions: {},
+      replies: [],
+    };
+    setMessages((prev) => [...prev, msg]);
+    setPollQ("");
+    setShowPollModal(false);
+  }
+
+  function handleSendThreadReply(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeThreadMsg || !threadDraft.trim()) return;
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === activeThreadMsg.id
+          ? {
+              ...m,
+              replies: [
+                ...m.replies,
+                {
+                  id: `rep-${Date.now()}`,
+                  authorId: currentUser.id,
+                  authorName: currentUser.nickname,
+                  authorColor: currentUser.color,
+                  text: threadDraft.trim(),
+                  timestamp: Date.now(),
+                  timeLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                },
+              ],
+            }
+          : m
+      )
+    );
+    setThreadDraft("");
+  }
+
+  const shellBg = dark ? "bg-[#0d1017] text-slate-100 border-slate-800" : "bg-white text-slate-900 border-slate-200";
+  const sidebarBg = dark ? "bg-[#131722] border-slate-800" : "bg-slate-50 border-slate-200";
+  const railBg = dark ? "bg-[#0b0e14] border-slate-800" : "bg-[#1e1b4b] border-indigo-950";
+
   return (
     <div
-      className={`min-h-0 ${
-        compact
-          ? ""
-          : "rounded-2xl border border-slate-200 bg-white"
+      className={`rounded-2xl border overflow-hidden shadow-xl flex flex-col ${shellBg} ${
+        compact ? "h-[540px]" : "h-[740px]"
       }`}
     >
-      {!compact ? (
-        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div className="grid h-11 w-11 place-items-center rounded-xl bg-blue-50 text-[#174699]">
-              <Users className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-black text-[#14256f]">
-                UPSC / IAS Student Community
-              </h2>
-              <div className="mt-1 flex flex-wrap gap-2 text-[10px] font-bold">
-                <span className="rounded-full bg-blue-50 px-2 py-1 text-blue-700">
-                  Registered users only
-                </span>
-                <span className="rounded-full bg-green-50 px-2 py-1 text-green-700">
-                  Moderated
-                </span>
-                <span className="rounded-full bg-violet-50 px-2 py-1 text-violet-700">
-                  Images / URLs / Videos supported
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search chat"
-              className="min-h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm lg:w-64"
-            />
-          </div>
-          {adminMode && currentRoom ? (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  void moderate("room_read_only", {}, {
-                    readOnly: !currentRoom.is_read_only,
-                  })
-                }
-                className={`min-h-10 rounded-xl border px-3 text-[10px] font-black ${
-                  currentRoom.is_read_only
-                    ? "border-amber-300 bg-amber-50 text-amber-800"
-                    : "bg-white text-slate-600"
-                }`}
-              >
-                {currentRoom.is_read_only ? "Read-only ON" : "Read-only"}
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void moderate("slow_mode", {}, {
-                    seconds:
-                      Number(currentRoom.slow_mode_seconds || 0) > 0
-                        ? 0
-                        : 15,
-                  })
-                }
-                className={`min-h-10 rounded-xl border px-3 text-[10px] font-black ${
-                  Number(currentRoom.slow_mode_seconds || 0) > 0
-                    ? "border-violet-300 bg-violet-50 text-violet-800"
-                    : "bg-white text-slate-600"
-                }`}
-              >
-                {Number(currentRoom.slow_mode_seconds || 0) > 0
-                  ? `Slow ${currentRoom.slow_mode_seconds}s`
-                  : "Slow mode"}
-              </button>
-            </div>
-          ) : null}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl border border-indigo-500/40 text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toast}</span>
         </div>
-      ) : null}
+      )}
 
-      {!liveClassId ? (
-        <div className="flex gap-1 overflow-x-auto border-b border-slate-200 px-3 pt-2">
-          {rooms.map((room) => (
-            <button
-              key={room.id}
-              type="button"
-              onClick={() => setRoomId(room.id)}
-              className={`relative shrink-0 border-b-2 px-3 py-2 text-xs font-black ${
-                room.id === roomId
-                  ? "border-[#2d6cdf] text-[#174699]"
-                  : "border-transparent text-slate-500"
-              }`}
-            >
-              {room.name}
-              {room.unread > 0 ? (
-                <span className="ml-1 rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] text-white">
-                  {room.unread}
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
-
+      {/* Top Slack Search & Controls Bar */}
       <div
-        className={`grid min-h-0 ${
-          compact ? "" : "xl:grid-cols-[minmax(0,1fr)_300px]"
+        className={`h-12 px-3 flex items-center justify-between gap-3 border-b ${
+          dark ? "bg-[#0b0e14] border-slate-800" : "bg-indigo-950 text-white border-indigo-900"
         }`}
       >
-        <div className="flex min-h-0 flex-col">
-          <div
-            className={`overflow-y-auto p-3 sm:p-4 ${
-              compact
-                ? "h-[420px] lg:h-[560px]"
-                : "h-[60vh] min-h-[460px] max-h-[760px]"
-            }`}
+        <div className="flex items-center gap-2 font-extrabold text-xs tracking-tight text-white">
+          <span className="w-6 h-6 rounded-md bg-gradient-to-br from-indigo-500 to-fuchsia-500 flex items-center justify-center text-[11px]">
+            Ib
+          </span>
+          <span className="hidden sm:inline">Ibemhal IAS Group Chat</span>
+          {canModerate && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px]">
+              {currentUser.role === "director" ? "Director Oversight" : "Admin Moderator"}
+            </span>
+          )}
+        </div>
+
+        {/* Search */}
+        <div className="flex-1 max-w-md relative">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2" />
+          <input
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              if (e.target.value.trim()) setRightPane("search");
+            }}
+            placeholder="Search topics, @mentions, notes (Ctrl+K)..."
+            className="w-full pl-8 pr-3 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-400"
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Theme Switcher */}
+          <button
+            type="button"
+            onClick={() => setDark((d) => !d)}
+            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-1.5"
+            title="Switch Dark / Light theme"
           >
-            {hasMore ? (
-              <div className="mb-4 text-center">
+            {dark ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-cyan-300" />}
+            <span className="hidden sm:inline">{dark ? "Light" : "Dark"}</span>
+          </button>
+
+          {/* Linked Profile & Short Nickname Pill */}
+          <button
+            type="button"
+            onClick={() => {
+              setNicknameDraft(currentUser.nickname);
+              setShowNicknameModal(true);
+            }}
+            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-1.5"
+            title={`Linked Account: ${currentUser.realName} — click to set short nickname`}
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span>{currentUser.nickname}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 4-Column Workspace Body */}
+      <div className="flex-1 flex min-h-0">
+        {/* 1. Workspace Icon Rail */}
+        <div className={`w-14 shrink-0 border-r py-3 flex flex-col items-center gap-2 ${railBg}`}>
+          {[
+            { id: "home", label: "Home", icon: Home },
+            { id: "dms", label: "DMs", icon: MessageSquare },
+            { id: "activity", label: "Activity", icon: Bell },
+            { id: "later", label: "Later", icon: Bookmark },
+            { id: "files", label: "Files", icon: FolderOpen },
+            ...(canViewAllDms ? [{ id: "oversight", label: "Director Oversight", icon: Eye }] : []),
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = navSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setNavSection(item.id as NavSection)}
+                className={`w-10 py-2 rounded-xl flex flex-col items-center gap-0.5 text-[9px] font-bold transition-colors ${
+                  active
+                    ? "bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-white shadow"
+                    : "text-slate-400 hover:text-white hover:bg-white/10"
+                }`}
+                title={item.label}
+              >
+                <Icon className="w-4 h-4" />
+                <span className="truncate max-w-[38px]">{item.label.split(" ")[0]}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 2. Channels & DMs Sidebar */}
+        <div className={`w-56 sm:w-64 shrink-0 border-r flex flex-col justify-between overflow-y-auto ${sidebarBg}`}>
+          <div className="p-3 space-y-5">
+            {/* Topics / Subjects */}
+            <div>
+              <div className="flex items-center justify-between px-2 mb-1.5">
+                <span className={`text-[10px] font-extrabold uppercase tracking-wider ${dark ? "text-slate-400" : "text-slate-500"}`}>
+                  Topics &amp; Subjects
+                </span>
                 <button
                   type="button"
-                  onClick={() => void loadOlder()}
-                  disabled={loadingOlder}
-                  className="rounded-full border bg-white px-4 py-2 text-[10px] font-black text-[#174699] shadow-sm disabled:opacity-50"
+                  onClick={() => setShowNewTopicModal(true)}
+                  className="p-1 rounded hover:bg-indigo-500/20 text-indigo-400"
+                  title="Create new topic / subject"
                 >
-                  {loadingOlder ? "Loadingâ€¦" : "Load older messages"}
+                  <Plus className="w-3.5 h-3.5" />
                 </button>
               </div>
-            ) : null}
-            {filtered.map((message) => {
-              const accent = colorFor(
-                message.user_id ||
-                  message.admin_actor ||
-                  message.author_username
-              );
-              const grouped: Record<
-                string,
-                { emoji: string; count: number }
-              > = {};
-
-              (message.reactions || []).forEach((reaction: AnyRow) => {
-                const key = reaction.emoji;
-                grouped[key] = grouped[key] || {
-                  emoji: key,
-                  count: 0,
-                };
-                grouped[key].count += 1;
-              });
-
-              return (
-                <div key={message.id} className="mb-3 flex gap-3">
-                  <div
-                    className="mt-1 grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-black text-white"
-                    style={{ backgroundColor: accent }}
-                  >
-                    {initials(message.author_name)}
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="relative overflow-visible rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-[0_4px_15px_rgba(15,23,42,.035)]">
-                      <span
-                        className="absolute inset-y-0 left-0 w-1 rounded-l-2xl"
-                        style={{ backgroundColor: accent }}
-                      />
-
-                      <div className="flex items-start gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className="text-xs font-black"
-                              style={{ color: accent }}
-                            >
-                              {message.author_name}
-                            </span>
-                            <span className="text-[10px] font-bold text-slate-400">
-                              @{message.author_username}
-                            </span>
-                            {message.author_role !== "student" ? (
-                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[9px] font-black text-blue-700">
-                                {message.author_role}
-                              </span>
-                            ) : null}
-                            {message.is_pinned ? (
-                              <Pin className="h-3 w-3 text-amber-500" />
-                            ) : null}
-                          </div>
-                          <span className="text-[9px] font-semibold text-slate-400">
-                            {timeLabel(message.created_at)}
+              <div className="space-y-0.5">
+                {topicChannels.map((ch) => {
+                  const active = ch.id === activeChannel?.id && navSection === "home";
+                  return (
+                    <div
+                      key={ch.id}
+                      className={`group flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        active
+                          ? "bg-indigo-600 text-white"
+                          : dark
+                            ? "text-slate-300 hover:bg-white/5"
+                            : "text-slate-700 hover:bg-slate-200/70"
+                      }`}
+                      onClick={() => openChannel(ch.id)}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Hash className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                        <span className="truncate">{ch.name}</span>
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {ch.unreadCount > 0 && !active && (
+                          <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                            {ch.unreadCount}
                           </span>
-                        </div>
-
-                        <div className="group relative">
+                        )}
+                        {canModerate && ch.name !== "general" && (
                           <button
                             type="button"
-                            className="grid h-7 w-7 place-items-center rounded-lg text-slate-400 hover:bg-slate-50"
-                            aria-label="Message options"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteTopic(ch);
+                            }}
+                            className="hidden group-hover:inline-flex p-0.5 rounded hover:bg-rose-500/20 text-rose-400"
+                            title="Admin Delete Topic"
                           >
-                            <MoreVertical className="h-4 w-4" />
+                            <Trash2 className="w-3 h-3" />
                           </button>
-                          <div className="invisible absolute right-0 top-7 z-30 w-36 rounded-xl border bg-white p-1 opacity-0 shadow-xl transition group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-                            <button
-                              type="button"
-                              onClick={() => setReplyTo(message)}
-                              className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[10px] font-bold hover:bg-slate-50"
-                            >
-                              <Reply className="h-3 w-3" />
-                              Reply
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void report(message.id)}
-                              className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[10px] font-bold text-red-600 hover:bg-red-50"
-                            >
-                              <Flag className="h-3 w-3" />
-                              Report
-                            </button>
-                            {adminMode ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void moderate("pin", message, {
-                                      pinned: !message.is_pinned,
-                                    })
-                                  }
-                                  className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[10px] font-bold hover:bg-slate-50"
-                                >
-                                  <Pin className="h-3 w-3" />
-                                  {message.is_pinned ? "Unpin" : "Pin"}
-                                </button>
-                                {message.user_id ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void moderate("mute", message, {
-                                        minutes: 60,
-                                      })
-                                    }
-                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[10px] font-bold text-amber-700 hover:bg-amber-50"
-                                  >
-                                    Mute 1 hour
-                                  </button>
-                                ) : null}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void moderate("delete", message)
-                                  }
-                                  className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[10px] font-bold text-red-600 hover:bg-red-50"
-                                >
-                                  Remove
-                                </button>
-                              </>
-                            ) : null}
-                          </div>
-                        </div>
-                      </div>
-
-                      {message.reply ? (
-                        <div
-                          className="mt-2 rounded-lg border-l-2 bg-slate-50 p-2 text-[10px] text-slate-500"
-                          style={{ borderColor: accent }}
-                        >
-                          <b>{message.reply.author_name}</b>
-                          <div className="truncate">
-                            {message.reply.body ||
-                              message.reply.attachment_name}
-                          </div>
-                        </div>
-                      ) : null}
-
-                      <div className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">
-                        {renderMessageBody(
-                          message.body,
-                          actor?.username
                         )}
                       </div>
-
-                      <Attachment message={message} />
-
-                      <div className="mt-2 flex flex-wrap items-center gap-1">
-                        {Object.values(grouped).map((group) => (
-                          <button
-                            type="button"
-                            key={group.emoji}
-                            onClick={() =>
-                              void reactTo(message.id, group.emoji)
-                            }
-                            className="rounded-full border bg-slate-50 px-2 py-1 text-[10px]"
-                          >
-                            {group.emoji} {group.count}
-                          </button>
-                        ))}
-
-                        <div className="group relative">
-                          <button
-                            type="button"
-                            className="rounded-full px-2 py-1 text-[10px] text-slate-400 hover:bg-slate-50"
-                          >
-                            ï¼‹
-                          </button>
-                          <div className="invisible absolute bottom-7 left-0 z-20 flex gap-1 rounded-full border bg-white p-1 opacity-0 shadow-xl group-hover:visible group-hover:opacity-100">
-                            {REACTIONS.map((emoji) => (
-                              <button
-                                type="button"
-                                key={emoji}
-                                onClick={() =>
-                                  void reactTo(message.id, emoji)
-                                }
-                                className="grid h-7 w-7 place-items-center rounded-full hover:bg-slate-100"
-                              >
-                                {emoji}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
                     </div>
-                  </div>
-                </div>
-              );
-            })}
-
-            {!filtered.length ? (
-              <div className="py-16 text-center text-sm font-semibold text-slate-400">
-                No messages yet. Start the discussion.
+                  );
+                })}
               </div>
-            ) : null}
-            <div ref={bottomRef} />
-          </div>
-
-          <div className="border-t border-slate-200 bg-white p-3">
-            {replyTo ? (
-              <div className="mb-2 flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2 text-xs">
-                <Reply className="h-3.5 w-3.5 text-[#174699]" />
-                <div className="min-w-0 flex-1">
-                  <b>Replying to {replyTo.author_name}</b>
-                  <div className="truncate text-[10px] text-slate-500">
-                    {replyTo.body || replyTo.attachment_name}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setReplyTo(null)}
-                  aria-label="Cancel reply"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            ) : null}
-
-            {upload ? (
-              <div className="mb-2 flex items-center gap-2 rounded-xl bg-violet-50 px-3 py-2 text-xs">
-                <Paperclip className="h-4 w-4 text-violet-700" />
-                <div className="min-w-0 flex-1 truncate font-bold">
-                  {upload.name}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setUpload(null)}
-                  aria-label="Remove attachment"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            ) : null}
-
-            {linkOpen ? (
-              <div className="mb-2 flex gap-2">
-                <input
-                  value={link}
-                  onChange={(event) => setLink(event.target.value)}
-                  placeholder="Paste a website or video URLâ€¦"
-                  className="min-h-10 min-w-0 flex-1 rounded-xl border px-3 text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => setLinkOpen(false)}
-                  className="rounded-xl border px-3"
-                  aria-label="Close URL input"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            ) : null}
-
-            {error ? (
-              <div className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
-                {error}
-              </div>
-            ) : null}
-
-            <div className="flex items-end gap-2">
-              <div className="flex min-w-0 flex-1 items-end rounded-2xl border border-slate-200 bg-slate-50 p-1.5">
-                <button
-                  type="button"
-                  title="Emoji"
-                  onClick={() => setText((value) => `${value} ðŸ™‚`)}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-white"
-                >
-                  <Smile className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  title="Attach file"
-                  onClick={() => fileRef.current?.click()}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-white"
-                >
-                  <Paperclip className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  title="Attach URL or video"
-                  onClick={() => setLinkOpen((value) => !value)}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-white"
-                >
-                  <Link2 className="h-4 w-4" />
-                </button>
-
-                <textarea
-                  value={text}
-                  onChange={(event) => setText(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.shiftKey
-                    ) {
-                      event.preventDefault();
-                      void send();
-                    }
-                  }}
-                  rows={1}
-                  placeholder="Type your messageâ€¦"
-                  className="max-h-28 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none"
-                />
-                <input
-                  ref={fileRef}
-                  type="file"
-                  className="hidden"
-                  accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.mp4,.webm,.mov"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) void uploadFile(file);
-                    event.currentTarget.value = "";
-                  }}
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => void send()}
-                disabled={sending}
-                className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#14256f] text-white shadow disabled:opacity-50"
-                aria-label="Send message"
-              >
-                {sending ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <Send className="h-5 w-5" />
-                )}
-              </button>
             </div>
 
-            {!compact ? (
-              <div className="mt-2 text-center text-[10px] font-semibold text-slate-400">
-                Teachers and admins can pin important messages. Images,
-                PDFs, files and safe URL/video previews are supported.
+            {/* Direct Messages */}
+            <div>
+              <div className="px-2 mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                Direct Messages
               </div>
-            ) : null}
+              <div className="space-y-0.5">
+                {myDms.map((dm) => {
+                  const active = dm.id === activeChannel?.id && navSection === "home";
+                  return (
+                    <button
+                      key={dm.id}
+                      type="button"
+                      onClick={() => openChannel(dm.id)}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold ${
+                        active
+                          ? "bg-indigo-600 text-white"
+                          : dark
+                            ? "text-slate-300 hover:bg-white/5"
+                            : "text-slate-700 hover:bg-slate-200/70"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                        <span className="truncate">{dm.name}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quick Start DM with Teachers / Peers */}
+              <div className="mt-2 pt-2 border-t border-slate-700/30 space-y-1">
+                <div className="px-2 text-[10px] font-bold text-slate-500">Message Student / Teacher:</div>
+                {users
+                  .filter((u) => u.id !== currentUser.id)
+                  .slice(0, 4)
+                  .map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => handleStartDm(u)}
+                      className={`w-full flex items-center justify-between px-2.5 py-1 rounded-lg text-[11px] ${
+                        dark ? "text-slate-400 hover:bg-white/5 hover:text-white" : "text-slate-600 hover:bg-slate-200/70"
+                      }`}
+                    >
+                      <span className="truncate">+ {u.nickname}</span>
+                      <span className="text-[9px] uppercase opacity-70">{u.role === "instructor" ? "Teacher" : u.role}</span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Live Huddle Card */}
+          <div className="p-3 border-t border-slate-700/40">
+            <button
+              type="button"
+              onClick={() => setHuddleActive((v) => !v)}
+              className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all ${
+                huddleActive
+                  ? "bg-emerald-600 text-white"
+                  : dark
+                    ? "bg-white/10 hover:bg-white/15 text-slate-200"
+                    : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200"
+              }`}
+            >
+              <Headphones className="w-4 h-4" />
+              <span>{huddleActive ? "Huddle Live · Leave" : "Start Study Huddle"}</span>
+            </button>
           </div>
         </div>
 
-        {!compact ? (
-          <aside className="hidden border-l border-slate-200 bg-slate-50/60 p-4 xl:block">
-            <div className="rounded-2xl border bg-white p-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black text-[#14256f]">
-                  Active Members
-                </h3>
-                <span className="text-[10px] font-bold text-green-600">
-                  Online {members.length}
+        {/* 3. Main Feed */}
+        <div className="flex-1 flex flex-col min-w-0">
+          {/* Channel Header */}
+          <div
+            className={`h-13 px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${
+              dark ? "border-slate-800 bg-[#10131c]" : "border-slate-200 bg-white"
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className={`font-extrabold text-sm ${dark ? "text-white" : "text-slate-950"}`}>
+                  {navSection === "oversight"
+                    ? "👁 Director & Super Admin DM Oversight"
+                    : navSection === "later"
+                      ? "🔖 Saved Messages"
+                      : navSection === "files"
+                        ? "📁 Shared Study Files"
+                        : navSection === "activity"
+                          ? "🔔 Mentions & Pinned Activity"
+                          : activeChannel.kind === "topic"
+                            ? `# ${activeChannel.name}`
+                            : activeChannel.name}
                 </span>
+                {activeChannel.kind === "dm" && canViewAllDms && (
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold">
+                    Visible to Director/Admin
+                  </span>
+                )}
               </div>
-              <div className="mt-3 space-y-3">
-                {members.slice(0, 8).map((member) => (
-                  <div
-                    key={member.user_id}
-                    className="flex items-center gap-2"
+              <div className="text-[11px] text-slate-400 truncate">{activeChannel.topic}</div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setChannels((prev) =>
+                    prev.map((c) => (c.id === activeChannel.id ? { ...c, starred: !c.starred } : c))
+                  )
+                }
+                className={`p-1.5 rounded-lg border text-xs ${
+                  activeChannel.starred
+                    ? "border-amber-400 text-amber-400"
+                    : dark
+                      ? "border-slate-700 text-slate-400"
+                      : "border-slate-200 text-slate-600"
+                }`}
+                title="Star channel"
+              >
+                <Star className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightPane((p) => (p === "canvas" ? "none" : "canvas"))}
+                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1 ${
+                  dark ? "border-slate-700 text-slate-300 hover:bg-white/5" : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" /> Canvas
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightPane((p) => (p === "members" ? "none" : "members"))}
+                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1 ${
+                  dark ? "border-slate-700 text-slate-300 hover:bg-white/5" : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" /> Members
+              </button>
+            </div>
+          </div>
+
+          {huddleActive && (
+            <div className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <Headphones className="w-4 h-4" /> Huddle Live · #{activeChannel.name}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHuddleMuted((m) => !m)}
+                  className="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 flex items-center gap-1"
+                >
+                  {huddleMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  {huddleMuted ? "Unmute" : "Mic On"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => notify("Screen share ready in live session.")}
+                  className="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 flex items-center gap-1"
+                >
+                  <Monitor className="w-3.5 h-3.5" /> Share
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHuddleActive(false)}
+                  className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700"
+                >
+                  Leave
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Oversight All DMs Directory OR Message Feed */}
+          {navSection === "oversight" && canViewAllDms ? (
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-4 text-xs">
+                <div className="font-extrabold text-amber-400 flex items-center gap-1.5">
+                  <Shield className="w-4 h-4" /> Director &amp; Super Admin Oversight Active
+                </div>
+                <p className="mt-1 opacity-85">
+                  Click any student-to-teacher or peer Direct Message conversation below to inspect and moderate it.
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                {oversightDms.map((dm) => {
+                  const dmMsgs = messages.filter((m) => m.channelId === dm.id);
+                  const latest = dmMsgs[dmMsgs.length - 1];
+                  return (
+                    <button
+                      key={dm.id}
+                      type="button"
+                      onClick={() => openChannel(dm.id)}
+                      className={`text-left p-4 rounded-xl border transition-all ${
+                        dark
+                          ? "bg-[#141824] border-slate-700 hover:border-indigo-500"
+                          : "bg-slate-50 border-slate-200 hover:border-indigo-400"
+                      }`}
+                    >
+                      <div className="font-bold text-sm">{dm.name}</div>
+                      <div className="text-xs text-slate-400 mt-1">
+                        {dmMsgs.length} messages · {latest ? `Last: "${latest.text.slice(0, 48)}..."` : "No messages yet"}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="flex-1 overflow-y-auto py-3 divide-y divide-transparent">
+              {visibleMessages.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-500">
+                  No messages here yet — start the conversation below!
+                </div>
+              ) : (
+                visibleMessages.map((msg) => (
+                  <SlackMessageCard
+                    key={msg.id}
+                    msg={msg}
+                    dark={dark}
+                    currentUserId={currentUser.id}
+                    canModerate={canModerate}
+                    onReact={handleReact}
+                    onOpenThread={(id) => {
+                      setActiveThreadMsgId(id);
+                      setRightPane("thread");
+                    }}
+                    onTogglePin={(id) =>
+                      setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, pinned: !m.pinned } : m)))
+                    }
+                    onToggleBookmark={(id) =>
+                      setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, bookmarked: !m.bookmarked } : m)))
+                    }
+                    onEdit={(id, txt) =>
+                      setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, text: txt, edited: true } : m)))
+                    }
+                    onDelete={(id) => setMessages((prev) => prev.filter((m) => m.id !== id))}
+                    onVotePoll={handleVotePoll}
+                  />
+                ))
+              )}
+            </div>
+          )}
+
+          {/* Rich Slack Composer */}
+          {navSection !== "oversight" && (
+            <form onSubmit={handleSendMessage} className="p-3 relative">
+              {/* @Mention Autocomplete */}
+              {mentionSuggestions.length > 0 && (
+                <div
+                  className={`absolute left-4 bottom-28 z-30 w-64 rounded-xl border shadow-xl overflow-hidden ${
+                    dark ? "bg-[#1a1d29] border-slate-700" : "bg-white border-slate-200"
+                  }`}
+                >
+                  {mentionSuggestions.map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() =>
+                        setDraft((d) => d.replace(/@[a-zA-Z0-9_-]*$/, `@${u.handle} `))
+                      }
+                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between ${
+                        dark ? "hover:bg-indigo-600/30 text-white" : "hover:bg-indigo-50 text-slate-900"
+                      }`}
+                    >
+                      <span className="font-bold">@{u.handle}</span>
+                      <span className="text-slate-400">{u.nickname} ({u.realName})</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div
+                className={`rounded-xl border ${
+                  dark ? "bg-[#161a26] border-slate-700" : "bg-slate-50 border-slate-300"
+                }`}
+              >
+                {/* Formatting Toolbar */}
+                <div className="px-3 py-1.5 border-b border-slate-700/30 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDraft((d) => `${d} **bold**`)}
+                    className="p-1 rounded hover:bg-white/10 text-slate-400"
+                    title="Bold"
                   >
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{
-                        backgroundColor:
-                          member.color || colorFor(member.user_id),
-                      }}
+                    <Bold className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDraft((d) => `${d} *italic*`)}
+                    className="p-1 rounded hover:bg-white/10 text-slate-400"
+                    title="Italic"
+                  >
+                    <Italic className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDraft((d) => `${d} \`code\``)}
+                    className="p-1 rounded hover:bg-white/10 text-slate-400"
+                    title="Code"
+                  >
+                    <Code className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDraft((d) => `${d}@`)}
+                    className="p-1 rounded hover:bg-white/10 text-slate-400"
+                    title="Mention someone"
+                  >
+                    <AtSign className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPollModal(true)}
+                    className="p-1 rounded hover:bg-white/10 text-indigo-400"
+                    title="Create Poll"
+                  >
+                    <BarChart2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmojiComposer((v) => !v)}
+                    className="p-1 rounded hover:bg-white/10 text-amber-400"
+                    title="Insert Emoji / Hand Raise / Tick"
+                  >
+                    <Smile className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {showEmojiComposer && (
+                  <div className="px-3 py-1.5 flex gap-2 border-b border-slate-700/30">
+                    {["👍", "✋", "✅", "❤️", "🔥", "🎯", "👏", "📚"].map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => {
+                          setDraft((d) => d + em);
+                          setShowEmojiComposer(false);
+                        }}
+                        className="text-sm hover:scale-125 transition-transform"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {pendingAttachments.length > 0 && (
+                  <div className="px-3 pt-2 flex flex-wrap gap-2">
+                    {pendingAttachments.map((att) => (
+                      <span
+                        key={att.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 text-xs font-semibold"
+                      >
+                        <Paperclip className="w-3 h-3" /> {att.name}
+                        <button
+                          type="button"
+                          onClick={() => setPendingAttachments((p) => p.filter((x) => x.id !== att.id))}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <textarea
+                  rows={2}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSendMessage();
+                    }
+                  }}
+                  placeholder={`Message #${activeChannel.name} (try @alex, **bold**, /poll Question | A | B, /huddle)`}
+                  className={`w-full px-3 py-2 text-xs sm:text-sm bg-transparent focus:outline-none resize-none ${
+                    dark ? "text-white placeholder:text-slate-500" : "text-slate-900 placeholder:text-slate-400"
+                  }`}
+                />
+
+                <div className="px-3 py-1.5 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      className="hidden"
+                      onChange={handleFileAttach}
                     />
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-black">
-                        {member.name}
-                      </div>
-                      <div className="truncate text-[9px] text-slate-400">
-                        @{member.username}
-                      </div>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400"
+                      title="Attach PDF, image or note"
+                    >
+                      <Paperclip className="w-4 h-4" />
+                    </button>
+                    <span className="text-[10px] text-slate-500 hidden sm:inline">
+                      Posting as <strong>{currentUser.nickname}</strong> ({currentUser.realName})
+                    </span>
                   </div>
-                ))}
-                {!members.length ? (
-                  <div className="text-xs text-slate-400">
-                    Presence will appear as members open this room.
-                  </div>
-                ) : null}
-              </div>
-            </div>
 
-            <div className="mt-4 rounded-2xl border bg-white p-4">
-              <div className="flex items-center gap-2 text-sm font-black text-[#14256f]">
-                <Pin className="h-4 w-4" />
-                Pinned Notes
-              </div>
-              <div className="mt-3 space-y-2">
-                {pinned.map((item) => (
-                  <div
-                    key={item.id}
-                    className="rounded-xl bg-slate-50 p-3 text-xs"
+                  <button
+                    type="submit"
+                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5"
                   >
-                    <b>{item.author_name}</b>
-                    <div className="mt-1 line-clamp-3 text-slate-600">
-                      {item.body || item.attachment_name}
+                    <Send className="w-3.5 h-3.5" /> Send
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {/* 4. Right Split Drawer (Thread / Canvas / Members & Nickname Moderation / Search) */}
+        {rightPane !== "none" && (
+          <div
+            className={`w-72 sm:w-80 shrink-0 border-l flex flex-col ${
+              dark ? "bg-[#111520] border-slate-800" : "bg-slate-50 border-slate-200"
+            }`}
+          >
+            <div className="px-4 py-3 border-b border-slate-700/40 flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wider">
+                {rightPane === "thread"
+                  ? "Thread"
+                  : rightPane === "canvas"
+                    ? "Channel Canvas"
+                    : rightPane === "members"
+                      ? "Members & Nicknames"
+                      : "Search Results"}
+              </span>
+              <button type="button" onClick={() => setRightPane("none")} className="p-1 rounded hover:bg-white/10">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {rightPane === "thread" && activeThreadMsg && (
+              <div className="flex-1 flex flex-col justify-between p-3 overflow-y-auto">
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-xs">
+                    <div className="font-bold">{activeThreadMsg.authorName}</div>
+                    <div className="mt-1 opacity-90">{activeThreadMsg.text}</div>
+                  </div>
+                  {activeThreadMsg.replies.map((rep) => (
+                    <div key={rep.id} className="p-2.5 rounded-xl bg-white/5 border border-slate-700/40 text-xs">
+                      <div className="font-bold flex items-center justify-between">
+                        <span>{rep.authorName}</span>
+                        <span className="text-[10px] text-slate-400">{rep.timeLabel}</span>
+                      </div>
+                      <div className="mt-1">{rep.text}</div>
                     </div>
+                  ))}
+                </div>
+                <form onSubmit={handleSendThreadReply} className="flex gap-1.5 pt-3">
+                  <input
+                    value={threadDraft}
+                    onChange={(e) => setThreadDraft(e.target.value)}
+                    placeholder="Reply in thread..."
+                    className={`flex-1 px-3 py-2 rounded-lg text-xs border ${
+                      dark ? "bg-slate-900 border-slate-700 text-white" : "bg-white border-slate-300 text-slate-900"
+                    }`}
+                  />
+                  <button type="submit" className="px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold">
+                    Send
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {rightPane === "canvas" && (
+              <div className="p-4 space-y-3 flex-1">
+                <p className="text-[11px] text-slate-400">Shared topic notes for #{activeChannel.name}:</p>
+                <textarea
+                  rows={12}
+                  value={activeChannel.canvasText}
+                  onChange={(e) =>
+                    setChannels((prev) =>
+                      prev.map((c) => (c.id === activeChannel.id ? { ...c, canvasText: e.target.value } : c))
+                    )
+                  }
+                  className={`w-full p-3 rounded-xl border text-xs font-mono ${
+                    dark ? "bg-slate-900 border-slate-700 text-slate-200" : "bg-white border-slate-300 text-slate-900"
+                  }`}
+                />
+              </div>
+            )}
+
+            {rightPane === "members" && (
+              <div className="p-3 space-y-2.5 overflow-y-auto">
+                <div className="text-[11px] text-slate-400 px-1">
+                  All chat nicknames link to one verified LMS account (no duplicate accounts).
+                </div>
+                {users.map((u) => (
+                  <div
+                    key={u.id}
+                    className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                      dark ? "bg-white/5 border-slate-700/50" : "bg-white border-slate-200"
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold flex items-center gap-1.5">
+                        <span>{u.nickname}</span>
+                        <UserCheck className="w-3 h-3 text-emerald-400" />
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {u.realName} · {u.role}
+                      </div>
+                    </div>
+                    {canModerate && u.id !== currentUser.id && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetNickname(u)}
+                        className="px-2 py-1 rounded bg-amber-500/20 text-amber-400 text-[10px] font-bold hover:bg-amber-500/30"
+                        title="Admin reset nickname"
+                      >
+                        Reset
+                      </button>
+                    )}
                   </div>
                 ))}
-                {!pinned.length ? (
-                  <div className="text-xs text-slate-400">
-                    No pinned notes yet.
-                  </div>
-                ) : null}
               </div>
-            </div>
+            )}
 
-            <div className="mt-4 rounded-2xl border bg-white p-4">
-              <div className="text-sm font-black text-[#14256f]">
-                Today&apos;s Topic
+            {rightPane === "search" && (
+              <div className="p-3 space-y-2 overflow-y-auto">
+                {messages
+                  .filter((m) => m.text.toLowerCase().includes(searchQuery.toLowerCase()))
+                  .map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => openChannel(m.channelId)}
+                      className={`w-full text-left p-2.5 rounded-xl border text-xs ${
+                        dark ? "bg-white/5 border-slate-700" : "bg-white border-slate-200"
+                      }`}
+                    >
+                      <div className="font-bold">{m.authorName}</div>
+                      <div className="text-slate-400 line-clamp-2 mt-0.5">{m.text}</div>
+                    </button>
+                  ))}
               </div>
-              <div className="mt-2 text-xs font-bold text-slate-700">
-                {currentRoom?.name}
-              </div>
-              <div className="mt-1 text-[10px] leading-relaxed text-slate-500">
-                {currentRoom?.description}
-              </div>
-            </div>
-
-            <div className="mt-4 rounded-2xl border bg-white p-4">
-              <div className="text-sm font-black text-[#14256f]">
-                Group Guidelines
-              </div>
-              <ul className="mt-3 space-y-2 text-[10px] font-semibold text-slate-600">
-                <li>âœ“ Be respectful and helpful.</li>
-                <li>âœ“ No promotional spam.</li>
-                <li>âœ“ Stay on topic.</li>
-                <li>âœ“ No personal attacks.</li>
-                <li>âœ“ Report inappropriate content.</li>
-              </ul>
-            </div>
-          </aside>
-        ) : null}
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Modals */}
+      {showNewTopicModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateTopic}
+            className="bg-[#161a26] text-white border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-3"
+          >
+            <h3 className="text-base font-extrabold">Create New Topic / Subject Channel</h3>
+            <p className="text-xs text-slate-400">
+              Starts immediately for students &amp; teachers. Admin can delete inappropriate topics anytime.
+            </p>
+            <input
+              required
+              value={newTopicName}
+              onChange={(e) => setNewTopicName(e.target.value)}
+              placeholder="Topic name (e.g. geography-optional)"
+              className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs"
+            />
+            <input
+              value={newTopicDesc}
+              onChange={(e) => setNewTopicDesc(e.target.value)}
+              placeholder="Short description..."
+              className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowNewTopicModal(false)} className="px-3 py-1.5 text-xs text-slate-300">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-indigo-600 text-xs font-bold">
+                Start Topic
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showPollModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreatePollSubmit}
+            className="bg-[#161a26] text-white border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-3"
+          >
+            <h3 className="text-base font-extrabold">Create Live Poll</h3>
+            <input
+              required
+              value={pollQ}
+              onChange={(e) => setPollQ(e.target.value)}
+              placeholder="Poll question..."
+              className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs"
+            />
+            <textarea
+              rows={4}
+              value={pollOpts}
+              onChange={(e) => setPollOpts(e.target.value)}
+              placeholder="One option per line..."
+              className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowPollModal(false)} className="px-3 py-1.5 text-xs text-slate-300">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-emerald-600 text-xs font-bold">
+                Post Poll
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showNicknameModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveNickname}
+            className="bg-[#161a26] text-white border border-slate-700 rounded-2xl max-w-sm w-full p-5 space-y-3"
+          >
+            <h3 className="text-base font-extrabold">Short Display Nickname</h3>
+            <p className="text-xs text-slate-400">
+              Linked permanently to <strong>{currentUser.realName}</strong>. Choose a short 2–12 letter name (e.g. Alex R
+              or ARV). Admin can review/reset nicknames.
+            </p>
+            <input
+              required
+              minLength={2}
+              maxLength={12}
+              value={nicknameDraft}
+              onChange={(e) => setNicknameDraft(e.target.value)}
+              placeholder="e.g. Alex R"
+              className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowNicknameModal(false)} className="px-3 py-1.5 text-xs text-slate-300">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-indigo-600 text-xs font-bold">
+                Save Nickname
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
-

@@ -11,9 +11,8 @@ export default function Page() {
           Student Group Chat
         </h1>
         <p className="mt-1 text-xs text-slate-500">
-          Moderate registered-user discussions,
-          pin important posts and review the same
-          WhatsApp-style community students see.
+          Moderate registered-user topics, polls, short nicknames, and inspect student–teacher DMs in the Slack-style
+          Group Chat workspace.
         </p>
       </div>
       <CommunityChat adminMode />
