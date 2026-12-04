@@ -30,9 +30,9 @@ export async function chatActor(request: NextRequest): Promise<ChatActor | null>
         userId: `admin:${admin.email}`,
         fullName: "Ibemhal IAS Admin",
         username: "admin",
-        role: "super_admin",
+        role: "admin",
         isAdmin: true,
-        canViewAllDms: true,
+        canViewAllDms: false,
       };
     }
   }
@@ -68,7 +68,7 @@ export async function chatActor(request: NextRequest): Promise<ChatActor | null>
                   : "student";
 
         const isAdmin = ["admin", "director", "super_admin"].includes(role);
-        const canViewAllDms = ["admin", "director", "super_admin"].includes(role);
+        const canViewAllDms = ["director", "super_admin"].includes(role);
 
         return {
           userId: user.id,
@@ -86,8 +86,9 @@ export async function chatActor(request: NextRequest): Promise<ChatActor | null>
 }
 
 export async function canAccessChatRoom(client: any, actor: ChatActor, room: any) {
-  if (actor.isAdmin || actor.canViewAllDms) return true;
+  if (actor.canViewAllDms) return true;
   if (room.room_type === "community") return true;
+  if (actor.isAdmin && room.room_type !== "dm") return true;
   if (room.room_type === "dm") {
     const slug = String(room.slug || "");
     return slug.includes(actor.userId);

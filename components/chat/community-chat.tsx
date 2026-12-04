@@ -44,7 +44,7 @@ import type {
   LmsChatUser,
 } from "./slack-types";
 
-type NavSection = "home" | "dms" | "activity" | "later" | "files" | "oversight";
+type NavSection = "home" | "dms" | "activity" | "later" | "files";
 type RightPane = "none" | "thread" | "canvas" | "members" | "search";
 
 const SEED_USERS: LmsChatUser[] = [
@@ -89,8 +89,18 @@ const SEED_USERS: LmsChatUser[] = [
     presence: "away",
   },
   {
+    id: "adm-moderator",
+    realName: "Institute Admin",
+    nickname: "Admin",
+    nicknameApproved: true,
+    handle: "admin",
+    role: "admin",
+    color: "#3b82f6",
+    presence: "active",
+  },
+  {
     id: "dir-admin",
-    realName: "Ibemhal Director",
+    realName: "Institute Director",
     nickname: "Director",
     nicknameApproved: true,
     handle: "director",
@@ -271,7 +281,7 @@ export function CommunityChat({
   const [activeChannelId, setActiveChannelId] = React.useState("ch-prelims");
 
   // Linked current user (resolved from LMS Supabase session or Admin mode)
-  const [currentUserId, setCurrentUserId] = React.useState(adminMode ? "dir-admin" : "stu-alex");
+  const [currentUserId, setCurrentUserId] = React.useState(adminMode ? "adm-moderator" : "stu-alex");
   const [huddleActive, setHuddleActive] = React.useState(false);
   const [huddleMuted, setHuddleMuted] = React.useState(false);
 
@@ -363,8 +373,7 @@ export function CommunityChat({
 
   const canModerate =
     adminMode || ["admin", "director", "super_admin"].includes(currentUser.role);
-  const canViewAllDms =
-    adminMode || ["admin", "director", "super_admin"].includes(currentUser.role);
+  const canViewAllDms = ["director", "super_admin"].includes(currentUser.role);
 
   const activeChannel = React.useMemo(
     () => channels.find((c) => c.id === activeChannelId) || channels[0],
@@ -377,9 +386,6 @@ export function CommunityChat({
       c.kind === "dm" &&
       (c.dmParticipantIds?.includes(currentUser.id) || canViewAllDms)
   );
-  const oversightDms = canViewAllDms
-    ? channels.filter((c) => c.kind === "dm")
-    : [];
 
   // Mention autocomplete when typing @
   const mentionMatch = draft.match(/@([a-zA-Z0-9_-]*)$/);
@@ -738,11 +744,6 @@ export function CommunityChat({
             Ib
           </span>
           <span className="hidden sm:inline">Ibemhal IAS Group Chat</span>
-          {canModerate && (
-            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px]">
-              {currentUser.role === "director" ? "Director Oversight" : "Admin Moderator"}
-            </span>
-          )}
         </div>
 
         {/* Search */}
@@ -797,7 +798,6 @@ export function CommunityChat({
             { id: "activity", label: "Activity", icon: Bell },
             { id: "later", label: "Later", icon: Bookmark },
             { id: "files", label: "Files", icon: FolderOpen },
-            ...(canViewAllDms ? [{ id: "oversight", label: "Director Oversight", icon: Eye }] : []),
           ].map((item) => {
             const Icon = item.icon;
             const active = navSection === item.id;
@@ -966,23 +966,18 @@ export function CommunityChat({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className={`font-extrabold text-sm ${dark ? "text-white" : "text-slate-950"}`}>
-                  {navSection === "oversight"
-                    ? "👁 Director & Super Admin DM Oversight"
-                    : navSection === "later"
-                      ? "🔖 Saved Messages"
-                      : navSection === "files"
-                        ? "📁 Shared Study Files"
-                        : navSection === "activity"
-                          ? "🔔 Mentions & Pinned Activity"
+                  {navSection === "later"
+                    ? "🔖 Saved Messages"
+                    : navSection === "files"
+                      ? "📁 Shared Study Files"
+                      : navSection === "activity"
+                        ? "🔔 Mentions & Pinned Activity"
+                        : navSection === "dms"
+                          ? "💬 Direct Messages"
                           : activeChannel.kind === "topic"
                             ? `# ${activeChannel.name}`
                             : activeChannel.name}
                 </span>
-                {activeChannel.kind === "dm" && canViewAllDms && (
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold">
-                    Visible to Director/Admin
-                  </span>
-                )}
               </div>
               <div className="text-[11px] text-slate-400 truncate">{activeChannel.topic}</div>
             </div>
@@ -1059,20 +1054,11 @@ export function CommunityChat({
             </div>
           )}
 
-          {/* Oversight All DMs Directory OR Message Feed */}
-          {navSection === "oversight" && canViewAllDms ? (
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-4 text-xs">
-                <div className="font-extrabold text-amber-400 flex items-center gap-1.5">
-                  <Shield className="w-4 h-4" /> Director &amp; Super Admin Oversight Active
-                </div>
-                <p className="mt-1 opacity-85">
-                  Click any student-to-teacher or peer Direct Message conversation below to inspect and moderate it.
-                </p>
-              </div>
-
+          {/* DM Directory OR Message Feed */}
+          {navSection === "dms" ? (
+            <div className="flex-1 overflow-y-auto p-5 space-y-3">
               <div className="grid sm:grid-cols-2 gap-3">
-                {oversightDms.map((dm) => {
+                {myDms.map((dm) => {
                   const dmMsgs = messages.filter((m) => m.channelId === dm.id);
                   const latest = dmMsgs[dmMsgs.length - 1];
                   return (
@@ -1093,6 +1079,11 @@ export function CommunityChat({
                     </button>
                   );
                 })}
+                {myDms.length === 0 && (
+                  <div className="text-xs text-slate-500">
+                    No direct messages yet. Pick a student or teacher from the left sidebar to start chatting.
+                  </div>
+                )}
               </div>
             </div>
           ) : (
@@ -1132,7 +1123,7 @@ export function CommunityChat({
           )}
 
           {/* Rich Slack Composer */}
-          {navSection !== "oversight" && (
+          {navSection !== "dms" && (
             <form onSubmit={handleSendMessage} className="p-3 relative">
               {/* @Mention Autocomplete */}
               {mentionSuggestions.length > 0 && (

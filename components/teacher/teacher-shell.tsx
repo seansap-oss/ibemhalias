@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Radio,
   UserRound,
   Users,
@@ -45,6 +46,7 @@ const nav = [
     icon: Users,
     permission: "can_attendance",
   },
+  { href: "/teacher/community-chat", label: "Group Chat", icon: MessageSquare },
   { href: "/teacher/profile", label: "Profile", icon: UserRound },
 ];
 
