@@ -1,18 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { randomUUID } from "crypto";
 import { getMockTestAdminClient } from "@/lib/mock-test/server";
+import { requireMockAdmin } from "@/lib/mock-test/admin-auth";
 
 const BUCKET = "cms-content";
 const ALLOWED_EXT = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 
-async function adminAllowed() {
-  const store = await cookies();
-  return Boolean(store.get("ibemhal_admin_session")?.value);
-}
-
 export async function POST(req: NextRequest) {
-  if (!(await adminAllowed())) {
+  if (!(await requireMockAdmin())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

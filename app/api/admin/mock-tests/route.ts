@@ -1,14 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getMockTestAdminClient } from "@/lib/mock-test/server";
-import { cookies } from "next/headers";
-
-async function adminAllowed() {
-  const store = await cookies();
-  return Boolean(store.get("ibemhal_admin_session")?.value);
-}
+import { requireMockAdmin } from "@/lib/mock-test/admin-auth";
 
 export async function GET() {
-  if (!(await adminAllowed())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await requireMockAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const supabase = getMockTestAdminClient();
   const { data, error } = await supabase.from("mock_tests").select("*").order("created_at", { ascending: false });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -16,7 +11,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await adminAllowed())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await requireMockAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
   const supabase = getMockTestAdminClient();
   const slug = String(body.slug || body.title || "test").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");

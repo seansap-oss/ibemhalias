@@ -4,6 +4,7 @@ import { fetchYoutubeTranscript } from "@/lib/ai/youtube";
 import { runWithFallback, extractJson } from "@/lib/ai/router";
 import { SYSTEM_PROMPTS, buildUserPrompt } from "@/lib/ai/agents";
 import { offlineQuiz } from "@/lib/ai/offline-fallback";
+import { enforceApiRateLimit, requireLmsUser } from "@/lib/security/api-guard";
 
 export const maxDuration = 60;
 
@@ -62,6 +63,14 @@ async function generateQuizFromScannedPdf(
 }
 
 export async function POST(request: NextRequest) {
+  const limited = enforceApiRateLimit(request, "ai-quiz", 15, 60_000);
+  if (limited) return limited;
+
+  const actor = await requireLmsUser(["owner", "director", "admin", "instructor"]);
+  if (!actor) {
+    return NextResponse.json({ error: "Staff authentication required" }, { status: 401 });
+  }
+
   const started = Date.now();
 
   try {
@@ -74,11 +83,14 @@ export async function POST(request: NextRequest) {
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
       const file = form.get("file") as File | null;
-      count = Number(form.get("count") ?? 8);
-      topic = String(form.get("topic") ?? "General Studies");
+      count = Math.min(50, Math.max(1, Number(form.get("count") ?? 8)));
+      topic = String(form.get("topic") ?? "General Studies").slice(0, 120);
 
       if (!file) {
         return NextResponse.json({ error: "No PDF file provided" }, { status: 400 });
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        return NextResponse.json({ error: "PDF must be under 20 MB" }, { status: 400 });
       }
       if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
         return NextResponse.json(

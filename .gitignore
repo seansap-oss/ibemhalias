@@ -15,6 +15,9 @@ dist/
 .env.development.local
 .env.test.local
 .env.production.local
+.env*
+!.env.example
+!.env.local.example
 
 # IDE
 .vscode/
@@ -30,17 +33,16 @@ Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+*.log
 
 # Vercel
-.vercel
+.vercel/
 
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
 
-.vercel
-
-# Capacitor / Android
+# Capacitor / Android / iOS
 /android/
 /ios/
 /out/
@@ -51,12 +53,16 @@ next-env.d.ts
 android/local.properties
 android/.gradle/
 
-# Local build backups
+# Local build backups & confidential handover notes
 _*-backup-*/
 *backup*/
 *.backup-*
-.vercel/
-.env*
+.patch-backups/
+.codex-preview/
+.live-now-logs/
+*.zip
+handover/Developer_Master_Legend_and_Super_Admin_Guide.md
+
 # Ibemhal Local Data Vault - never commit student/staff backup data
 IBEMHAL_DATA/*.db
 IBEMHAL_DATA/*.db-*

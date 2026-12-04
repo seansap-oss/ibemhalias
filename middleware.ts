@@ -38,6 +38,23 @@ function isTeacherRoute(pathname: string) {
   return pathname === "/teacher" || pathname.startsWith("/teacher/");
 }
 
+function isDirectorRoute(pathname: string) {
+  return pathname === "/director" || pathname.startsWith("/director/");
+}
+
+function isOwnerRoute(pathname: string) {
+  return pathname === "/owner" || pathname.startsWith("/owner/");
+}
+
+function isStudentProtectedRoute(pathname: string) {
+  return (
+    pathname === "/dashboard" ||
+    pathname.startsWith("/dashboard/") ||
+    pathname === "/ai-tutor" ||
+    pathname.startsWith("/ai-tutor/")
+  );
+}
+
 function withPrivateNoStore(response: NextResponse) {
   response.headers.set(
     "Cache-Control",
@@ -133,6 +150,47 @@ export async function middleware(request: NextRequest) {
     if (!(await idleAllowed(request, "teacher"))) return redirectToStaffLogin(request, "idle-timeout", "teacher");
 
     response.headers.set("x-teacher-guard", "instructor-granted");
+    return withPrivateNoStore(response);
+  }
+
+  if (isOwnerRoute(pathname)) {
+    if (pathname === "/owner/login" || pathname === "/owner/login/") {
+      return withPrivateNoStore(NextResponse.next());
+    }
+    const hasOwnerCookie = Boolean(request.cookies.get("avit_owner_session")?.value);
+    if (!hasOwnerCookie) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/owner/login";
+      url.search = "";
+      return withPrivateNoStore(NextResponse.redirect(url));
+    }
+    return withPrivateNoStore(NextResponse.next());
+  }
+
+  if (isDirectorRoute(pathname)) {
+    const token = request.cookies.get(getAdminCookieName())?.value;
+    const dedicatedAdmin = await verifyAdminSessionToken(token);
+    if (dedicatedAdmin?.email === "owner:avit-solutions") {
+      return withPrivateNoStore(NextResponse.next());
+    }
+    const { response, userId, role, configured } = await updateSession(request);
+    if (!configured || !userId || role !== "director") {
+      return redirectToStaffLogin(request, "forbidden", "admin");
+    }
+    return withPrivateNoStore(response);
+  }
+
+  if (isStudentProtectedRoute(pathname)) {
+    const token = request.cookies.get(getAdminCookieName())?.value;
+    const dedicatedAdmin = await verifyAdminSessionToken(token);
+    const { response, userId } = await updateSession(request);
+    if (!userId && !dedicatedAdmin) {
+      const url = request.nextUrl.clone();
+      url.pathname = STAFF_LOGIN_PATH;
+      url.search = "";
+      url.searchParams.set("redirectedFrom", request.nextUrl.pathname);
+      return withPrivateNoStore(NextResponse.redirect(url));
+    }
     return withPrivateNoStore(response);
   }
 

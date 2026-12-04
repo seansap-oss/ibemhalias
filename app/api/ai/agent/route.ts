@@ -13,6 +13,7 @@ import {
   offlineNotes,
   offlineChat,
 } from "@/lib/ai/offline-fallback";
+import { enforceApiRateLimit, requireLmsUser } from "@/lib/security/api-guard";
 
 export const maxDuration = 60;
 
@@ -26,6 +27,14 @@ const VALID_TASKS: AgentTask[] = [
 ];
 
 export async function GET() {
+  const actor = await requireLmsUser(["owner", "director", "admin"]);
+  if (!actor) {
+    return NextResponse.json(
+      { route: "/api/ai/agent", healthy: true },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const providers = getProviderStatus();
   const configured = providers.filter((p) => p.configured);
 
@@ -42,6 +51,14 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const limited = enforceApiRateLimit(request, "ai-agent", 20, 60_000);
+  if (limited) return limited;
+
+  const actor = await requireLmsUser();
+  if (!actor) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+
   const startedAt = Date.now();
 
   try {

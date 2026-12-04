@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { tokenizeSafeInlineMarkdown } from "@/lib/security/markdown";
 import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api-base";
@@ -143,9 +144,24 @@ export default function AITutorPage() {
 
   const renderMarkdown = (text: string) =>
     text.split("\n").map((line, i) => {
-      const bold = line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\*(.+?)\*/g, "<em>$1</em>");
       if (!line.trim()) return <div key={i} className="h-2" />;
-      return <p key={i} className="leading-relaxed" dangerouslySetInnerHTML={{ __html: bold }} />;
+      const tokens = tokenizeSafeInlineMarkdown(line);
+      return (
+        <p key={i} className="leading-relaxed">
+          {tokens.map((token, idx) => {
+            if (token.kind === "bold") return <strong key={idx}>{token.value}</strong>;
+            if (token.kind === "italic") return <em key={idx}>{token.value}</em>;
+            if (token.kind === "code") {
+              return (
+                <code key={idx} className="rounded bg-black/5 px-1 py-0.5 font-mono text-xs">
+                  {token.value}
+                </code>
+              );
+            }
+            return <React.Fragment key={idx}>{token.value}</React.Fragment>;
+          })}
+        </p>
+      );
     });
 
   return (

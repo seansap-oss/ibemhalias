@@ -1,15 +1,38 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  enforceApiRateLimit,
+  requireLmsUser,
+  sanitizeSegment,
+} from "@/lib/security/api-guard";
+
+const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
 export async function POST(request: NextRequest) {
+  const limited = enforceApiRateLimit(request, "staff-upload", 20, 60_000);
+  if (limited) return limited;
+
+  const actor = await requireLmsUser(["owner", "director", "admin", "instructor"]);
+  if (!actor) {
+    return NextResponse.json({ error: "Staff authentication required" }, { status: 401 });
+  }
+
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
-    const contentType = formData.get("contentType") as string;
-    const lessonId = formData.get("lessonId") as string;
+    const contentType = String(formData.get("contentType") || "");
+    const safeLessonId = sanitizeSegment(String(formData.get("lessonId") || "general"), 64) || "general";
+    const safeFileName = file ? sanitizeSegment(file.name, 120) || "media-upload" : "";
 
     if (!file) {
       return NextResponse.json(
         { error: "No file provided" },
+        { status: 400 }
+      );
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json(
+        { error: "File exceeds the 200 MB limit." },
         { status: 400 }
       );
     }
@@ -42,10 +65,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      fileName: file.name,
+      fileName: safeFileName,
       fileSize: `${fileSizeMB} MB`,
       contentType: file.type,
-      uploadUrl: `/uploads/${lessonId}/${file.name}`,
+      uploadUrl: `/uploads/${safeLessonId}/${safeFileName}`,
       message: "File uploaded successfully. Transcription queued.",
     });
   } catch (error) {

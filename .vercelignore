@@ -1,0 +1,13 @@
+.git
+.env*
+!.env.example
+*.zip
+*.log
+.patch-backups
+.codex-preview
+.live-now-logs
+IBEMHAL_DATA
+handover/Developer_Master_Legend_and_Super_Admin_Guide.md
+tests
+android
+ios

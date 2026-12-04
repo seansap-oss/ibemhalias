@@ -3,17 +3,30 @@ import { fetchYoutubeTranscript, segmentsToVtt } from "@/lib/ai/youtube";
 import { runWithFallback, extractJson } from "@/lib/ai/router";
 import { SYSTEM_PROMPTS, buildUserPrompt } from "@/lib/ai/agents";
 import { offlineNotes, offlineQuiz } from "@/lib/ai/offline-fallback";
+import {
+  enforceApiRateLimit,
+  isSafeExternalUrl,
+  requireLmsUser,
+} from "@/lib/security/api-guard";
 
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
+  const limited = enforceApiRateLimit(request, "ai-youtube", 15, 60_000);
+  if (limited) return limited;
+
+  const actor = await requireLmsUser(["owner", "director", "admin", "instructor"]);
+  if (!actor) {
+    return NextResponse.json({ error: "Staff authentication required" }, { status: 401 });
+  }
+
   const started = Date.now();
 
   try {
     const { url, generateQuiz = true, quizCount = 8 } = await request.json();
 
-    if (!url || typeof url !== "string") {
-      return NextResponse.json({ error: "YouTube URL is required" }, { status: 400 });
+    if (!url || typeof url !== "string" || !isSafeExternalUrl(url)) {
+      return NextResponse.json({ error: "Valid HTTPS YouTube URL is required" }, { status: 400 });
     }
 
     const yt = await fetchYoutubeTranscript(url);

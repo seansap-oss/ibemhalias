@@ -1,5 +1,6 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
 import { adminError, liveService, normalizeIndianWhatsAppPhone, randomPassword, requireLiveAdmin, safeOrigin } from "@/lib/live-class/server";
+import { upsertStudentAccount } from "@/lib/students/provisioning";
 import { sendWhatsAppTemplate, whatsappStatus } from "@/lib/live-class/whatsapp";
 import { getZoomClassMode, parseZoomClassMode, saveZoomClassMode } from "@/lib/zoom/class-mode";
 
@@ -325,39 +326,15 @@ export async function POST(request: NextRequest) {
         throw Object.assign(new Error("Name, email and phone are required."), { status: 400 });
       }
 
-      if (!password || password.length < 6) {
-        throw Object.assign(new Error("A student password of at least 6 characters is required."), { status: 400 });
-      }
-
-      const { data: created, error: authError } = await client.auth.admin.createUser({
+      const createdUser = await upsertStudentAccount(client, {
         email,
+        fullName,
+        phone,
         password,
-        email_confirm: true,
-        user_metadata: {
-          full_name: fullName,
-          role: "student",
-        },
+        tier: "free",
+        whatsappOptIn: body.whatsappOptIn !== false,
       });
-
-      if (authError) throw authError;
-      if (!created.user) throw new Error("Student account was not created.");
-
-      const { error: profileError } = await client
-        .from("profiles")
-        .upsert(
-          {
-            id: created.user.id,
-            email,
-            full_name: fullName,
-            phone,
-            role: "student",
-            tier: "free",
-            whatsapp_opt_in: body.whatsappOptIn !== false,
-          },
-          { onConflict: "id" }
-        );
-
-      if (profileError) throw profileError;
+      const created = { user: createdUser };
 
       const courseIds = Array.isArray(body.courseIds)
         ? body.courseIds.filter(Boolean)

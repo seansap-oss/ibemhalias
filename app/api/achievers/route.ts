@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { getMockTestAdminClient } from "@/lib/mock-test/server";
+import { requireMockAdmin } from "@/lib/mock-test/admin-auth";
 import {
   DEFAULT_EXAMS,
   SEED_ACHIEVERS,
@@ -13,8 +13,7 @@ const GALLERY_SECTION = "achievers_gallery";
 const EXAMS_SECTION = "achievers_exams";
 
 async function adminAllowed() {
-  const store = await cookies();
-  return Boolean(store.get("ibemhal_admin_session")?.value);
+  return Boolean(await requireMockAdmin());
 }
 
 function parseMetadata(raw: string | null): {

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { createSessionClient } from "@/lib/supabase/server-session";
 import { createCmsServiceClient } from "@/lib/supabase/cms-server";
+import { hasOwnerSession } from "@/lib/super-admin";
 import {
   getAdminCookieName,
   verifyAdminSessionToken,
@@ -23,6 +24,17 @@ export async function chatActor(request: NextRequest): Promise<ChatActor | null>
   const wantsAdmin = request.headers.get("x-ibemhal-admin") === "1";
 
   if (wantsAdmin) {
+    if (await hasOwnerSession()) {
+      return {
+        userId: "owner:avit-solutions",
+        fullName: "Ibemhal IAS Admin",
+        username: "admin",
+        role: "super_admin",
+        isAdmin: true,
+        canViewAllDms: true,
+      };
+    }
+
     const token = request.cookies.get(getAdminCookieName())?.value;
     const admin = await verifyAdminSessionToken(token);
     if (admin) {
@@ -42,8 +54,12 @@ export async function chatActor(request: NextRequest): Promise<ChatActor | null>
     const {
       data: { user },
     } = await session.auth.getUser();
-    if (user) {
+    if (user && user.app_metadata?.paused !== true) {
       const service = chatService();
+      const { data: authRecord } = await service.auth.admin.getUserById(user.id);
+      if (authRecord.user?.app_metadata?.paused === true) {
+        return null;
+      }
       const { data: profile } = await service
         .from("profiles")
         .select("id,full_name,email,student_code,role,chat_username")

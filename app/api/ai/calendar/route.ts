@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { addDays, addMinutes, formatISO, parseISO, set } from "date-fns";
 import { runWithFallback, extractJson } from "@/lib/ai/router";
+import { enforceApiRateLimit, requireLmsUser } from "@/lib/security/api-guard";
 import type { CalendarEvent, EventCategory, StudyPlanRequest } from "@/types/calendar";
 
 export const maxDuration = 60;
@@ -51,6 +52,14 @@ interface AiPlan {
 }
 
 export async function POST(request: NextRequest) {
+  const limited = enforceApiRateLimit(request, "ai-calendar", 15, 60_000);
+  if (limited) return limited;
+
+  const actor = await requireLmsUser();
+  if (!actor) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+
   const started = Date.now();
 
   try {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { getMockTestAdminClient } from "@/lib/mock-test/server";
+import { requireMockAdmin } from "@/lib/mock-test/admin-auth";
 
 export interface DashboardActivityItem {
   id: string;
@@ -12,13 +12,8 @@ export interface DashboardActivityItem {
   createdAt: string;
 }
 
-async function adminAllowed() {
-  const store = await cookies();
-  return Boolean(store.get("ibemhal_admin_session")?.value);
-}
-
 export async function GET() {
-  if (!(await adminAllowed())) {
+  if (!(await requireMockAdmin())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

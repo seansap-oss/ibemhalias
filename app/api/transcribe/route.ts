@@ -1,16 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  enforceApiRateLimit,
+  isSafeExternalUrl,
+  requireLmsUser,
+  sanitizeSegment,
+} from "@/lib/security/api-guard";
 
 export async function POST(request: NextRequest) {
+  const limited = enforceApiRateLimit(request, "staff-transcribe", 15, 60_000);
+  if (limited) return limited;
+
+  const actor = await requireLmsUser(["owner", "director", "admin", "instructor"]);
+  if (!actor) {
+    return NextResponse.json({ error: "Staff authentication required" }, { status: 401 });
+  }
+
   try {
     const body = await request.json();
     const { mediaUrl, mediaType, lessonId } = body;
 
-    if (!mediaUrl) {
+    if (!mediaUrl || typeof mediaUrl !== "string" || !isSafeExternalUrl(mediaUrl)) {
       return NextResponse.json(
-        { error: "Media URL is required" },
+        { error: "A valid public HTTPS Media URL is required" },
         { status: 400 }
       );
     }
+
+    const safeLesson = sanitizeSegment(String(lessonId || "new"), 64) || "new";
 
     // In production, this would:
     // 1. Download the media file from the provided URL
@@ -27,7 +43,7 @@ export async function POST(request: NextRequest) {
       success: true,
       transcript: simulatedTranscript.text,
       vttCaptions,
-      vttUrl: `/captions/${lessonId || "new"}.vtt`,
+      vttUrl: `/captions/${safeLesson}.vtt`,
       message: "Transcription completed successfully",
     });
   } catch (error) {

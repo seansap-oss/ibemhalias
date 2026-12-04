@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createCmsServiceClient } from "@/lib/supabase/cms-server";
+import { enforceApiRateLimit } from "@/lib/security/api-guard";
 import {
   normalizeAccent,
   normalizeGender,
@@ -38,7 +39,7 @@ async function handleTts(
   genderInput?: unknown,
   rateInput?: unknown
 ) {
-  const clean = String(text || "").trim();
+  const clean = String(text || "").trim().slice(0, 800);
   if (!clean) {
     return NextResponse.json({ error: "text is required" }, { status: 400 });
   }
@@ -67,6 +68,8 @@ async function handleTts(
 }
 
 export async function POST(request: NextRequest) {
+  const limited = enforceApiRateLimit(request, "support-tts", 25, 60_000);
+  if (limited) return limited;
   try {
     const body = await request.json();
     return await handleTts(body?.text, body?.accent, body?.gender, body?.rate);
@@ -79,6 +82,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const limited = enforceApiRateLimit(request, "support-tts", 25, 60_000);
+  if (limited) return limited;
   try {
     const sp = request.nextUrl.searchParams;
     return await handleTts(

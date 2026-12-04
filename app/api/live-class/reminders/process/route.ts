@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { liveService, normalizeIndianWhatsAppPhone, safeOrigin } from "@/lib/live-class/server";
 import { sendWhatsAppTemplate } from "@/lib/live-class/whatsapp";
+import { secureCompare } from "@/lib/admin-session";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -15,7 +16,9 @@ export async function POST(request: NextRequest) {
     client.from("live_class_settings").select("value").eq("key", "automation_secret").maybeSingle(),
     client.from("live_class_settings").select("value").eq("key", "automation_enabled").maybeSingle(),
   ]);
-  if (!secretRow?.value || token !== secretRow.value) return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  if (!secretRow?.value || !secureCompare(token, String(secretRow.value))) {
+    return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  }
   if (enabledRow?.value === "false") return NextResponse.json({ ok: true, skipped: "automation_disabled" });
 
   const now = new Date().toISOString();
