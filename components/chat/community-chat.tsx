@@ -440,14 +440,15 @@ export function CommunityChat({
           if (cancelled || !data?.ok || !Array.isArray(data.messages)) return;
           const mapped: LmsChatMessage[] = data.messages.map((row: any) => {
             const role = (row.author_role || "student") as ChatRole;
-            const authorName = String(row.author_name || "Member");
+            const authorRealName = String(row.author_name || "Member");
+            const authorName = String(row.author_username || row.author_name || "Member");
             const ts = row.created_at ? new Date(row.created_at).getTime() : Date.now();
             return {
               id: `db-${row.id}`,
               channelId: activeChannel.id,
-              authorId: String(row.author_id || authorName),
+              authorId: String(row.user_id || row.admin_actor || authorRealName),
               authorName,
-              authorRealName: authorName,
+              authorRealName,
               authorRole: role,
               authorColor: role === "student" ? "#6366f1" : role === "instructor" ? "#10b981" : "#8b5cf6",
               text: String(row.body || ""),
@@ -459,18 +460,30 @@ export function CommunityChat({
             };
           });
           setMessages((prev) => {
-            const existingIds = new Set(prev.map((m) => m.id));
-            const existingSignatures = new Set(
-              prev
-                .filter((m) => m.channelId === activeChannel.id)
-                .map((m) => `${m.authorId}:${m.text.trim()}:${Math.floor(m.timestamp / 15000)}`)
-            );
-            const additions = mapped.filter((m) => {
-              if (existingIds.has(m.id)) return false;
-              const sig = `${m.authorId}:${m.text.trim()}:${Math.floor(m.timestamp / 15000)}`;
-              return !existingSignatures.has(sig);
+            const sigOf = (m: LmsChatMessage) =>
+              `${m.authorRole}:${m.text.trim()}:${Math.floor(m.timestamp / 60000)}`;
+            const dbIds = new Set(mapped.map((m) => m.id));
+            const dbSigs = new Set(mapped.map(sigOf));
+
+            // Drop any stale optimistic local message in this channel that now has a matching DB row
+            const cleaned = prev.filter((m) => {
+              if (m.channelId !== activeChannel.id) return true;
+              if (m.id.startsWith("db-")) return true;
+              return !dbSigs.has(sigOf(m));
             });
-            return additions.length > 0 ? [...prev, ...additions] : prev;
+
+            const existingIds = new Set(cleaned.map((m) => m.id));
+            const existingSigs = new Set(
+              cleaned.filter((m) => m.channelId === activeChannel.id).map(sigOf)
+            );
+            const additions = mapped.filter(
+              (m) => !existingIds.has(m.id) && !existingSigs.has(sigOf(m))
+            );
+
+            if (cleaned.length === prev.length && additions.length === 0 && dbIds.size >= 0) {
+              return prev;
+            }
+            return [...cleaned, ...additions];
           });
         })
         .catch(() => {});
@@ -587,7 +600,16 @@ export function CommunityChat({
           ...(adminMode ? { "x-ibemhal-admin": "1" } : {}),
         },
         body: JSON.stringify({ roomId: activeChannel.dbRoomId, body: finalText }),
-      }).catch(() => {});
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const savedId = data?.message?.id;
+          if (!savedId) return;
+          setMessages((prev) =>
+            prev.map((m) => (m.id === newMsg.id ? { ...m, id: `db-${savedId}` } : m))
+          );
+        })
+        .catch(() => {});
     }
   }
 
