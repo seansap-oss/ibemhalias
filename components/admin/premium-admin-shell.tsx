@@ -414,7 +414,11 @@ export function PremiumAdminShell({ children }: { children: React.ReactNode }) {
         ) : null}
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 bg-[#fbfcfe] px-4 py-2.5 lg:px-7">
+          <div
+            className={`flex items-center justify-between gap-3 border-b border-slate-200/80 bg-[#fbfcfe] px-4 py-2.5 lg:px-7 ${
+              pathname === "/admin/community-chat" ? "xl:hidden" : ""
+            }`}
+          >
             <div className="flex items-center gap-2 xl:hidden">
               <button onClick={() => setDrawerOpen(true)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-black text-[#123f9a] shadow-sm">
                 <Menu className="h-4 w-4" /> Menu
@@ -433,7 +437,15 @@ export function PremiumAdminShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <main className="min-h-[calc(100vh-154px)] p-4 sm:p-5 lg:p-7">{children}</main>
+          <main
+            className={
+              pathname === "/admin/community-chat"
+                ? "p-2 sm:p-3 lg:px-4 lg:py-3"
+                : "min-h-[calc(100vh-154px)] p-4 sm:p-5 lg:p-7"
+            }
+          >
+            {children}
+          </main>
 
           <footer className="flex flex-col gap-1 border-t border-slate-200 bg-white px-5 py-4 text-center text-[10px] font-medium text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:text-left lg:px-7">
             <span>© 2026 Ibemhal IAS. All rights reserved.</span>

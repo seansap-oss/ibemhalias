@@ -398,12 +398,7 @@ export function StudentPortal() {
       {!visibleMaterials.length ? <Empty text="No study materials match this filter." /> : null}
     </Section>
   ) : view === "group-chat" ? (
-    <Section
-      title="Group Chat"
-      subtitle="Registered Ibemhal IAS students can discuss topics, share images, PDFs, links and embedded videos in real time."
-    >
-      <CommunityChat />
-    </Section>
+    <CommunityChat heightClass="h-[calc(100dvh-120px)] min-h-[460px]" />
   ) : view === "assignments" ? (
     <Section title="Assignments" subtitle="Your assigned learning plan follows the courses, live classes and materials approved by the admin."><div className="grid gap-4 md:grid-cols-3"><MiniSummary label="Assigned Courses" value={data.courses.length} /><MiniSummary label="Assigned Live Classes" value={data.liveClasses.length} /><MiniSummary label="Available Study Materials" value={data.stats.studyMaterials} /></div><div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5"><div className="text-sm font-black text-slate-950">Current learning plan</div><div className="mt-4 space-y-2">{data.courses.map((c) => <div key={c.id} className="flex items-center gap-3 rounded-xl bg-slate-50 p-3"><CheckCircle2 className="h-4 w-4 text-green-600" /><span className="text-sm font-bold text-slate-700">{c.title}</span></div>)}</div>{!data.courses.length ? <Empty text="No course assignment yet." /> : null}</div></Section>
   ) : view === "progress" ? (

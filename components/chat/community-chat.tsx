@@ -265,10 +265,12 @@ export function CommunityChat({
   liveClassId,
   compact = false,
   adminMode = false,
+  heightClass,
 }: {
   liveClassId?: string;
   compact?: boolean;
   adminMode?: boolean;
+  heightClass?: string;
 }) {
   const [dark, setDark] = React.useState(true);
   const [navSection, setNavSection] = React.useState<NavSection>("home");
@@ -849,7 +851,7 @@ export function CommunityChat({
   return (
     <div
       className={`rounded-2xl border overflow-hidden shadow-xl flex flex-col ${shellBg} ${
-        compact ? "h-[540px]" : "h-[740px]"
+        heightClass || (compact ? "h-[520px]" : "h-[calc(100dvh-136px)] min-h-[460px]")
       }`}
     >
       {toast && (
@@ -858,61 +860,6 @@ export function CommunityChat({
           <span>{toast}</span>
         </div>
       )}
-
-      {/* Top Slack Search & Controls Bar */}
-      <div
-        className={`h-12 px-3 flex items-center justify-between gap-3 border-b ${
-          dark ? "bg-[#0b0e14] border-slate-800" : "bg-indigo-950 text-white border-indigo-900"
-        }`}
-      >
-        <div className="flex items-center gap-2 font-extrabold text-xs tracking-tight text-white">
-          <span className="w-6 h-6 rounded-md bg-gradient-to-br from-indigo-500 to-fuchsia-500 flex items-center justify-center text-[11px]">
-            Ib
-          </span>
-          <span className="hidden sm:inline">Ibemhal IAS Group Chat</span>
-        </div>
-
-        {/* Search */}
-        <div className="flex-1 max-w-md relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2" />
-          <input
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              if (e.target.value.trim()) setRightPane("search");
-            }}
-            placeholder="Search topics, @mentions, notes (Ctrl+K)..."
-            className="w-full pl-8 pr-3 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-400"
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Theme Switcher */}
-          <button
-            type="button"
-            onClick={() => setDark((d) => !d)}
-            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-1.5"
-            title="Switch Dark / Light theme"
-          >
-            {dark ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-cyan-300" />}
-            <span className="hidden sm:inline">{dark ? "Light" : "Dark"}</span>
-          </button>
-
-          {/* Linked Profile & Short Nickname Pill */}
-          <button
-            type="button"
-            onClick={() => {
-              setNicknameDraft(currentUser.nickname);
-              setShowNicknameModal(true);
-            }}
-            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-1.5"
-            title={`Linked Account: ${currentUser.realName} — click to set short nickname`}
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            <span>{currentUser.nickname}</span>
-          </button>
-        </div>
-      </div>
 
       {/* 4-Column Workspace Body */}
       <div className="flex-1 flex min-h-0">
@@ -1082,10 +1029,10 @@ export function CommunityChat({
         </div>
 
         {/* 3. Main Feed */}
-        <div className="flex-1 flex flex-col min-w-0">
-          {/* Channel Header */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          {/* Single Compact Channel Header + Search + Controls */}
           <div
-            className={`h-13 px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${
+            className={`px-3.5 py-2 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
               dark ? "border-slate-800 bg-[#10131c]" : "border-slate-200 bg-white"
             }`}
           >
@@ -1108,7 +1055,23 @@ export function CommunityChat({
               <div className="text-[11px] text-slate-400 truncate">{activeChannel.topic}</div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="relative w-36 sm:w-48">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    if (e.target.value.trim()) setRightPane("search");
+                  }}
+                  placeholder="Search..."
+                  className={`w-full pl-8 pr-2.5 py-1 rounded-lg border text-xs focus:outline-none focus:border-indigo-500 ${
+                    dark
+                      ? "bg-white/5 border-slate-700 text-white placeholder:text-slate-400"
+                      : "bg-slate-50 border-slate-200 text-slate-800 placeholder:text-slate-400"
+                  }`}
+                />
+              </div>
               <button
                 type="button"
                 onClick={() =>
@@ -1130,20 +1093,45 @@ export function CommunityChat({
               <button
                 type="button"
                 onClick={() => setRightPane((p) => (p === "canvas" ? "none" : "canvas"))}
-                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1 ${
+                className={`px-2 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1 ${
                   dark ? "border-slate-700 text-slate-300 hover:bg-white/5" : "border-slate-200 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <FileText className="w-3.5 h-3.5" /> Canvas
+                <FileText className="w-3.5 h-3.5" /> <span className="hidden md:inline">Canvas</span>
               </button>
               <button
                 type="button"
                 onClick={() => setRightPane((p) => (p === "members" ? "none" : "members"))}
-                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1 ${
+                className={`px-2 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1 ${
                   dark ? "border-slate-700 text-slate-300 hover:bg-white/5" : "border-slate-200 text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <Users className="w-3.5 h-3.5" /> Members
+                <Users className="w-3.5 h-3.5" /> <span className="hidden md:inline">Members</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDark((d) => !d)}
+                className={`px-2 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 ${
+                  dark ? "border-slate-700 bg-white/5 text-slate-200 hover:bg-white/10" : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                }`}
+                title="Switch Dark / Light theme"
+              >
+                {dark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
+                <span className="hidden sm:inline">{dark ? "Light" : "Dark"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNicknameDraft(currentUser.nickname);
+                  setShowNicknameModal(true);
+                }}
+                className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1.5 ${
+                  dark ? "border-slate-700 bg-white/5 text-white hover:bg-white/10" : "border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100"
+                }`}
+                title={`Linked Account: ${currentUser.realName} — click to set short nickname`}
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span>{currentUser.nickname}</span>
               </button>
             </div>
           </div>
