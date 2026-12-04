@@ -118,7 +118,7 @@ function LoginForm() {
       const adminResponse = await fetch("/api/admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({ identifier, password, unifiedLogin: true }),
         signal: controller.signal,
       }).finally(() => clearTimeout(timeoutId));
       const adminData = await adminResponse.json().catch(() => ({}));
@@ -141,7 +141,7 @@ function LoginForm() {
         return;
       }
 
-      if (adminResponse.status !== 401) {
+      if (!adminResponse.ok && adminResponse.status !== 401) {
         throw new Error(adminData?.error || "Unable to sign in.");
       }
 
@@ -164,11 +164,21 @@ function LoginForm() {
         );
       }
 
-      const { data: authData, error: signInError } =
+      let { data: authData, error: signInError } =
         await supabase.auth.signInWithPassword({
           email: identifier,
           password,
         });
+
+      const trimmedPassword = password.trim();
+      if ((signInError || !authData.user) && trimmedPassword && trimmedPassword !== password) {
+        const retryResult = await supabase.auth.signInWithPassword({
+          email: identifier,
+          password: trimmedPassword,
+        });
+        authData = retryResult.data;
+        signInError = retryResult.error;
+      }
 
       if (signInError || !authData.user) {
         throw new Error(signInError?.message || "Invalid email or password.");

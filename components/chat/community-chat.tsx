@@ -352,6 +352,51 @@ export function CommunityChat({
           return exists ? prev.map((u) => (u.id === linkedUser.id ? linkedUser : u)) : [linkedUser, ...prev];
         });
         setCurrentUserId(linkedUser.id);
+
+        if (Array.isArray(data.rooms) && data.rooms.length > 0) {
+          const dbRooms = data.rooms as Array<{
+            id: string;
+            slug?: string;
+            name?: string;
+            description?: string;
+            room_type?: string;
+            unread?: number;
+          }>;
+          setChannels((prev) => {
+            const next = prev.map((ch) => {
+              const chKey = ch.name.toLowerCase().replace(/^#/, "");
+              const match = dbRooms.find(
+                (r) =>
+                  (r.slug && r.slug.toLowerCase() === chKey) ||
+                  (r.name && r.name.toLowerCase().replace(/^#/, "") === chKey) ||
+                  ch.dbRoomId === r.id
+              );
+              return match ? { ...ch, dbRoomId: match.id } : ch;
+            });
+            for (const r of dbRooms) {
+              if (r.room_type !== "community") continue;
+              const rKey = (r.slug || r.name || "").toLowerCase().replace(/^#/, "");
+              const already = next.some(
+                (ch) => ch.dbRoomId === r.id || ch.name.toLowerCase().replace(/^#/, "") === rKey
+              );
+              if (!already && r.name) {
+                next.push({
+                  id: `db-${r.id}`,
+                  dbRoomId: r.id,
+                  name: r.slug || r.name.toLowerCase().replace(/\s+/g, "-"),
+                  kind: "topic",
+                  topic: r.description || "Community Topic",
+                  createdById: "system",
+                  createdByName: "Institute",
+                  approved: true,
+                  unreadCount: r.unread || 0,
+                  canvasText: `# ${r.name}\n${r.description || ""}`,
+                });
+              }
+            }
+            return next;
+          });
+        }
       })
       .catch(() => {});
   }, [adminMode, liveClassId]);
@@ -379,6 +424,65 @@ export function CommunityChat({
     () => channels.find((c) => c.id === activeChannelId) || channels[0],
     [channels, activeChannelId]
   );
+
+  // Sync live DB messages for the active room across browsers
+  React.useEffect(() => {
+    const dbRoomId = activeChannel?.dbRoomId;
+    if (!dbRoomId) return;
+
+    let cancelled = false;
+    const headers: Record<string, string> = adminMode ? { "x-ibemhal-admin": "1" } : {};
+
+    const syncRoomMessages = () => {
+      fetch(`/api/chat/messages?roomId=${encodeURIComponent(dbRoomId)}`, { headers })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled || !data?.ok || !Array.isArray(data.messages)) return;
+          const mapped: LmsChatMessage[] = data.messages.map((row: any) => {
+            const role = (row.author_role || "student") as ChatRole;
+            const authorName = String(row.author_name || "Member");
+            const ts = row.created_at ? new Date(row.created_at).getTime() : Date.now();
+            return {
+              id: `db-${row.id}`,
+              channelId: activeChannel.id,
+              authorId: String(row.author_id || authorName),
+              authorName,
+              authorRealName: authorName,
+              authorRole: role,
+              authorColor: role === "student" ? "#6366f1" : role === "instructor" ? "#10b981" : "#8b5cf6",
+              text: String(row.body || ""),
+              timestamp: ts,
+              timeLabel: new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              pinned: Boolean(row.is_pinned),
+              reactions: {},
+              replies: [],
+            };
+          });
+          setMessages((prev) => {
+            const existingIds = new Set(prev.map((m) => m.id));
+            const existingSignatures = new Set(
+              prev
+                .filter((m) => m.channelId === activeChannel.id)
+                .map((m) => `${m.authorId}:${m.text.trim()}:${Math.floor(m.timestamp / 15000)}`)
+            );
+            const additions = mapped.filter((m) => {
+              if (existingIds.has(m.id)) return false;
+              const sig = `${m.authorId}:${m.text.trim()}:${Math.floor(m.timestamp / 15000)}`;
+              return !existingSignatures.has(sig);
+            });
+            return additions.length > 0 ? [...prev, ...additions] : prev;
+          });
+        })
+        .catch(() => {});
+    };
+
+    syncRoomMessages();
+    const timer = window.setInterval(syncRoomMessages, 8000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeChannel?.id, activeChannel?.dbRoomId, adminMode]);
 
   const topicChannels = channels.filter((c) => c.kind === "topic");
   const myDms = channels.filter(

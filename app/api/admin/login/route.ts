@@ -91,6 +91,20 @@ async function verifySupabaseAdministrator(
 
   if (!candidateEmail) return { identity: null as string | null, isNonAdminUser: false };
 
+  // Avoid burning admin rate-limit attempts or calling signInWithPassword twice
+  // when a student, teacher, or director signs in through the unified /login form.
+  if (serviceClient) {
+    const { data: preProfile } = await serviceClient
+      .from("profiles")
+      .select("role")
+      .ilike("email", candidateEmail)
+      .maybeSingle();
+
+    if (preProfile && normalizeIdentifier(preProfile.role) !== "admin") {
+      return { identity: null as string | null, isNonAdminUser: true };
+    }
+  }
+
   const supabase = createSupabaseClient(
     SUPABASE_URL,
     SUPABASE_ANON_KEY,
@@ -190,6 +204,15 @@ export async function POST(request: NextRequest) {
       if (!supabaseResult.identity) {
         if (!supabaseResult.isNonAdminUser) {
           recordRateLimitHit(rlKey, 15 * 60_000);
+        }
+        if (body?.unifiedLogin === true && supabaseResult.isNonAdminUser) {
+          return noStore(
+            NextResponse.json({
+              ok: false,
+              authenticated: false,
+              isNonAdminUser: true,
+            })
+          );
         }
         return noStore(
           NextResponse.json(
