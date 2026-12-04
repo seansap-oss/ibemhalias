@@ -45,7 +45,7 @@ type NavGroup = { label: string; items: NavItem[] };
 const horizontalNav: NavItem[] = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/content", label: "Content", icon: Files },
-  { href: "/admin/courses", label: "Courses", icon: BookOpen },
+  { href: "/admin/courses", label: "Packages / Courses", icon: BookOpen },
   { href: "/admin/live-classes", label: "Live Classes", icon: Radio },
   { href: "/admin/live-classes/studio", label: "Teacher Studio", icon: Radio },
   { href: "/admin/community-chat", label: "Group Chat", icon: MessageCircle },
@@ -99,8 +99,8 @@ const clientNavGroups: NavGroup[] = [
     ],
   },
   {
-    label: "COURSE MANAGEMENT",
-    items: [{ href: "/admin/courses", label: "Manage Courses", icon: BookOpen, code: "D8" }],
+    label: "COURSE & PACKAGE MANAGEMENT",
+    items: [{ href: "/admin/courses", label: "Manage Packages / Batches", icon: BookOpen, code: "D8" }],
   },
   {
     label: "ADMIN TOOLS",
