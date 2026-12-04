@@ -25,30 +25,47 @@ function blankQuestion() {
   };
 }
 
-export default function LmsTestBuilder({testId}:{testId:string}) {
-  const initiallyNew = testId === "new";
-  const [id,setId] = React.useState(testId);
-  const [form,setForm] = React.useState<any>({
+function blankForm() {
+  return {
     title:"", exam_category:"UPSC CSE Prelims", test_type:"full_length", description:"",
     subject:"", total_marks:200, duration_minutes:120, negative_marking:.66, passing_marks:33,
     language:"English", show_answers_after_submit:true, show_solutions:true, status:"draft"
-  });
+  };
+}
+
+export default function LmsTestBuilder({
+  testId,
+  embedded = false,
+  onTestSaved,
+}: {
+  testId: string;
+  embedded?: boolean;
+  onTestSaved?: (test: any) => void;
+}) {
+  const [id,setId] = React.useState(testId);
+  const [form,setForm] = React.useState<any>(blankForm);
   const [q,setQ] = React.useState<any>(blankQuestion());
   const [questions,setQuestions] = React.useState<any[]>([]);
   const [saving,setSaving] = React.useState(false);
   const isNew = id === "new";
 
-  const loadQuestions = (tid:string) =>
+  const loadQuestions = React.useCallback((tid:string) =>
     fetch(`/api/admin/mock-tests/${tid}/questions`, { cache:"no-store" })
-      .then(r=>r.json()).then(d=>setQuestions(d.questions??[]));
+      .then(r=>r.json()).then(d=>setQuestions(d.questions??[])), []);
 
   React.useEffect(()=>{
-    if(initiallyNew) return;
+    setId(testId);
+    setQ(blankQuestion());
+    if(testId === "new") {
+      setForm(blankForm());
+      setQuestions([]);
+      return;
+    }
     fetch(`/api/admin/mock-tests/${testId}`, { cache:"no-store" }).then(r=>r.json()).then(d=>{
-      if(d.test) setForm((f:any)=>({...f,...d.test}));
+      if(d.test) setForm({...blankForm(),...d.test});
     });
     loadQuestions(testId);
-  },[testId,initiallyNew]);
+  },[testId,loadQuestions]);
 
   const set=(k:string,v:any)=>setForm((f:any)=>({...f,[k]:v}));
 
@@ -60,13 +77,17 @@ export default function LmsTestBuilder({testId}:{testId:string}) {
         const d=await r.json();
         if(!r.ok) throw new Error(d.error||"Unable to create test.");
         setId(d.test.id); setForm((f:any)=>({...f,...d.test}));
-        window.history.replaceState(null,"",`/admin/mock-test/tests/${d.test.id}`);
+        if(!embedded) {
+          window.history.replaceState(null,"",`/admin/mock-test/tests/${d.test.id}`);
+        }
+        onTestSaved?.(d.test);
         return d.test.id as string;
       }
       const r=await fetch(`/api/admin/mock-tests/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify(form)});
       const d=await r.json();
       if(!r.ok) throw new Error(d.error||"Unable to save test.");
       setForm((f:any)=>({...f,...d.test}));
+      onTestSaved?.(d.test);
       return id;
     } catch(e:any) { alert(e.message); return null; }
     finally { setSaving(false); }
@@ -124,8 +145,8 @@ export default function LmsTestBuilder({testId}:{testId:string}) {
   const multiple=q.question_type==="mcq_multiple";
   const unverified=questions.filter(x=>x.verification_status!=="verified").length;
 
-  return (
-    <div className="lms-mock-body">
+  const inner = (
+    <>
       <div className="lms-mock-heading">
         <div>
           <div className="lms-mock-eyebrow">ADMIN · CREATE MOCK TEST</div>
@@ -209,6 +230,8 @@ export default function LmsTestBuilder({testId}:{testId:string}) {
           <div className="lms-question-actions">{item.verification_status==="verified"?<CheckCircle2/>:<XCircle/>}<button onClick={()=>editQuestion(item)}><Pencil/></button><button onClick={()=>deleteQuestion(item)}><Trash2/></button></div>
         </article>)}</div>}
       </section>
-    </div>
+    </>
   );
+
+  return embedded ? <div>{inner}</div> : <div className="lms-mock-body">{inner}</div>;
 }

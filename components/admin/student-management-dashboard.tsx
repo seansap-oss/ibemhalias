@@ -170,6 +170,30 @@ function ActionButton({
   );
 }
 
+function parseCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
 export function StudentManagementDashboard() {
   const [students, setStudents] = React.useState<StudentRow[]>([]);
   const [courses, setCourses] = React.useState<Course[]>([]);
@@ -177,7 +201,8 @@ export function StudentManagementDashboard() {
   const [selectedId, setSelectedId] = React.useState("");
   const [search, setSearch] = React.useState("");
   const [filter, setFilter] = React.useState<"all" | "assigned" | "unassigned">("all");
-  const [pageSize, setPageSize] = React.useState(10);
+  const [batchFilter, setBatchFilter] = React.useState<string>("all");
+  const [pageSize, setPageSize] = React.useState(20);
   const [page, setPage] = React.useState(1);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
@@ -203,6 +228,7 @@ export function StudentManagementDashboard() {
     fullName: "",
     email: "",
     phone: "",
+    batch: "",
     password: "",
     whatsappOptIn: true,
   });
@@ -267,12 +293,30 @@ export function StudentManagementDashboard() {
     });
   }, [selectedId, selected]);
 
+  const batchOptions = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    let withoutBatch = 0;
+    for (const s of students) {
+      const b = String(s.batch || "").trim().toUpperCase();
+      if (!b) {
+        withoutBatch += 1;
+      } else {
+        counts.set(b, (counts.get(b) || 0) + 1);
+      }
+    }
+    const items = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+    return { items, withoutBatch };
+  }, [students]);
+
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return students.filter((s) => {
+      const batch = String(s.batch || "").trim().toUpperCase();
       const matchesSearch =
         !q ||
-        `${s.student_code || ""} ${s.full_name} ${s.email} ${s.phone || ""}`
+        `${s.student_code || ""} ${s.full_name} ${s.email} ${s.phone || ""} ${batch}`
           .toLowerCase()
           .includes(q);
       const assigned = (s.assigned_count || 0) > 0;
@@ -280,9 +324,13 @@ export function StudentManagementDashboard() {
         filter === "all" ||
         (filter === "assigned" && assigned) ||
         (filter === "unassigned" && !assigned);
-      return matchesSearch && matchesFilter;
+      const matchesBatch =
+        batchFilter === "all" ||
+        (batchFilter === "__none__" && !batch) ||
+        batch === batchFilter;
+      return matchesSearch && matchesFilter && matchesBatch;
     });
-  }, [students, search, filter]);
+  }, [students, search, filter, batchFilter]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -291,7 +339,7 @@ export function StudentManagementDashboard() {
     currentPage * pageSize
   );
 
-  React.useEffect(() => setPage(1), [search, filter, pageSize]);
+  React.useEffect(() => setPage(1), [search, filter, batchFilter, pageSize]);
 
   const saveAssignment = async (allAccess = false) => {
     if (!selected) return;
@@ -366,6 +414,7 @@ export function StudentManagementDashboard() {
         fullName: "",
         email: "",
         phone: "",
+        batch: "",
         password: "",
         whatsappOptIn: true,
       });
@@ -486,24 +535,29 @@ export function StudentManagementDashboard() {
   };
 
   const exportStudents = () => {
+    const exportList = filtered;
     const rows = [
       [
         "Student ID",
         "Student Name",
+        "Batch",
         "Email",
         "Mobile",
         "Packages",
         "Assigned Classes",
         "Payment Mode",
+        "Status",
       ],
-      ...students.map((s) => [
+      ...exportList.map((s) => [
         s.student_code || "",
         s.full_name,
+        s.batch || "",
         s.email,
         s.phone || "",
         (s.package_names || []).join(" | "),
         String(s.assigned_count || 0),
         s.payment_source,
+        s.account_status === "inactive" ? "Inactive" : "Active",
       ]),
     ];
     const csv = rows
@@ -517,56 +571,85 @@ export function StudentManagementDashboard() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `ibemhal-students-${new Date().toISOString().slice(0, 10)}.csv`;
+    const suffix = batchFilter !== "all" ? `-${batchFilter.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : "";
+    anchor.download = `ibemhal-students${suffix}-${new Date().toISOString().slice(0, 10)}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
+    setMessage(`Exported ${exportList.length} student${exportList.length === 1 ? "" : "s"} to CSV.`);
   };
 
   const importStudents = async (file: File) => {
     const text = await file.text();
-    const lines = text.split(/\r?\n/).filter(Boolean);
+    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
     if (lines.length < 2) {
       setMessage("Import file is empty.");
       return;
     }
 
-    const header = lines[0].split(",").map((x) => x.replace(/^"|"$/g, "").trim().toLowerCase());
+    const header = parseCsvLine(lines[0]).map((x) => x.trim().toLowerCase());
     const indexOf = (names: string[]) =>
       names.map((name) => header.indexOf(name)).find((index) => index >= 0) ?? -1;
 
-    const nameIndex = indexOf(["student name", "name", "full name"]);
+    const nameIndex = indexOf(["student name", "name", "full name", "full_name", "firstname"]);
+    const batchIndex = indexOf(["batch", "lastname", "course", "program"]);
     const emailIndex = indexOf(["email", "username"]);
     const phoneIndex = indexOf(["mobile", "phone", "whatsapp"]);
 
-    if (nameIndex < 0 || emailIndex < 0 || phoneIndex < 0) {
-      setMessage("CSV needs Student Name/Name, Email and Mobile/Phone columns.");
+    if (nameIndex < 0 || emailIndex < 0) {
+      setMessage("CSV needs Student Name/firstname and Email columns.");
       return;
     }
 
-    const records = lines.slice(1).map((line) => {
-      const cols = line.split(",").map((x) => x.replace(/^"|"$/g, "").trim());
-      return {
-        fullName: cols[nameIndex] || "",
-        email: cols[emailIndex] || "",
-        phone: cols[phoneIndex] || "",
-      };
-    }).filter((row) => row.fullName && row.email && row.phone);
+    const seen = new Set<string>();
+    const records = lines
+      .slice(1)
+      .map((line) => {
+        const cols = parseCsvLine(line);
+        const email = String(cols[emailIndex] || "").trim().toLowerCase();
+        const fullName = String(cols[nameIndex] || "").trim();
+        const batch = batchIndex >= 0 ? String(cols[batchIndex] || "").trim().toUpperCase() : "";
+        const phone = phoneIndex >= 0 ? String(cols[phoneIndex] || "").trim() : "";
+        return { fullName, batch, email, phone };
+      })
+      .filter((row) => {
+        if (!row.fullName || !row.email || !row.email.includes("@")) return false;
+        if (seen.has(row.email)) return false;
+        seen.add(row.email);
+        return true;
+      });
+
+    if (!records.length) {
+      setMessage("No valid student rows found in CSV.");
+      return;
+    }
 
     setSaving(true);
     try {
-      const response = await fetch("/api/admin/student-access", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "import_students",
-          records,
-        }),
-      });
-      const payload = await readJson(response);
-      if (!response.ok || !payload.ok) {
-        throw new Error(payload.error || "Import failed.");
+      const chunkSize = 50;
+      let totalCreated = 0;
+      let totalSkipped = 0;
+      const totalChunks = Math.ceil(records.length / chunkSize);
+
+      for (let i = 0; i < records.length; i += chunkSize) {
+        const chunkIndex = Math.floor(i / chunkSize) + 1;
+        setMessage(`Importing batch ${chunkIndex} of ${totalChunks} (${Math.min(i + chunkSize, records.length)}/${records.length})…`);
+        const response = await fetch("/api/admin/student-access", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "import_students",
+            records: records.slice(i, i + chunkSize),
+          }),
+        });
+        const payload = await readJson(response);
+        if (!response.ok || !payload.ok) {
+          throw new Error(payload.error || `Import failed at batch ${chunkIndex}.`);
+        }
+        totalCreated += Number(payload.created || 0);
+        totalSkipped += Number(payload.skipped || 0);
       }
-      setMessage(`Imported ${payload.created || 0} students. ${payload.skipped || 0} skipped.`);
+
+      setMessage(`Imported ${totalCreated} students (${totalSkipped} skipped).`);
       await load();
     } catch (error: any) {
       setMessage(error?.message || "Import failed.");
@@ -578,6 +661,8 @@ export function StudentManagementDashboard() {
 
   const assignedCount = students.filter((s) => s.assigned_count > 0).length;
   const unassignedCount = students.length - assignedCount;
+  const activeCount = students.filter((s) => s.account_status !== "inactive").length;
+  const inactiveCount = students.length - activeCount;
 
   if (loading) {
     return (
@@ -677,7 +762,7 @@ export function StudentManagementDashboard() {
             {showAdd ? (
               <form
                 onSubmit={addStudent}
-                className="mt-4 grid gap-3 rounded-xl border border-blue-100 bg-blue-50/40 p-4 md:grid-cols-5"
+                className="mt-4 grid gap-3 rounded-xl border border-blue-100 bg-blue-50/40 p-4 md:grid-cols-6"
               >
                 <input
                   required
@@ -700,6 +785,12 @@ export function StudentManagementDashboard() {
                   onChange={(e) => setNewStudent({ ...newStudent, phone: e.target.value })}
                   placeholder="Mobile / WhatsApp"
                   className="h-10 rounded-lg border px-3 text-xs"
+                />
+                <input
+                  value={newStudent.batch}
+                  onChange={(e) => setNewStudent({ ...newStudent, batch: e.target.value })}
+                  placeholder="Batch (e.g. GFC)"
+                  className="h-10 rounded-lg border px-3 text-xs uppercase"
                 />
                 <div className="relative">
                   <input
@@ -1271,9 +1362,29 @@ export function StudentManagementDashboard() {
                   onChange={(e) => setPageSize(Number(e.target.value))}
                   className="h-9 rounded-lg border border-slate-300 bg-white px-3"
                 >
-                  {[10, 20, 50, 100].map((size) => (
+                  {[10, 20, 50, 100, 250].map((size) => (
                     <option key={size} value={size}>{size}</option>
                   ))}
+                </select>
+              </label>
+
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                Batch
+                <select
+                  value={batchFilter}
+                  onChange={(e) => setBatchFilter(e.target.value)}
+                  className="h-9 max-w-[220px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800"
+                  aria-label="Filter by Batch"
+                >
+                  <option value="all">All Batches ({students.length})</option>
+                  {batchOptions.items.map((item) => (
+                    <option key={item.name} value={item.name}>
+                      {item.name} ({item.count})
+                    </option>
+                  ))}
+                  {batchOptions.withoutBatch > 0 ? (
+                    <option value="__none__">No Batch ({batchOptions.withoutBatch})</option>
+                  ) : null}
                 </select>
               </label>
 
@@ -1286,6 +1397,21 @@ export function StudentManagementDashboard() {
                 Update
               </button>
 
+              {(search || filter !== "all" || batchFilter !== "all") ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setFilter("all");
+                    setBatchFilter("all");
+                  }}
+                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Clear
+                </button>
+              ) : null}
+
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -1297,7 +1423,7 @@ export function StudentManagementDashboard() {
                       : "border-green-300 bg-green-50 text-green-700",
                   ].join(" ")}
                 >
-                  Assigned Students
+                  Assigned ({assignedCount})
                 </button>
                 <button
                   type="button"
@@ -1309,7 +1435,7 @@ export function StudentManagementDashboard() {
                       : "border-orange-300 bg-orange-50 text-orange-700",
                   ].join(" ")}
                 >
-                  Unassigned Students
+                  Unassigned ({unassignedCount})
                 </button>
                 <button
                   type="button"
@@ -1321,18 +1447,19 @@ export function StudentManagementDashboard() {
                       : "border-slate-300 bg-white text-slate-600",
                   ].join(" ")}
                 >
-                  All
+                  All ({students.length})
                 </button>
               </div>
             </div>
 
             <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[1080px] border-collapse text-left text-[11px]">
+              <table className="w-full min-w-[1160px] border-collapse text-left text-[11px]">
                 <thead className="bg-slate-50 text-slate-900">
                   <tr>
                     <th className="w-10 border-b px-3 py-3">#</th>
                     <th className="border-b px-3 py-3">Student ID</th>
                     <th className="border-b px-3 py-3">Student Name</th>
+                    <th className="border-b px-3 py-3">Batch</th>
                     <th className="border-b px-3 py-3">Email</th>
                     <th className="border-b px-3 py-3">Mobile</th>
                     <th className="border-b px-3 py-3">Packages</th>
@@ -1367,6 +1494,15 @@ export function StudentManagementDashboard() {
                         </td>
                         <td className="px-3 py-3 font-black">{student.student_code || student.id.slice(0, 8)}</td>
                         <td className="px-3 py-3 font-black">{student.full_name}</td>
+                        <td className="px-3 py-3">
+                          {student.batch ? (
+                            <span className="inline-block rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-black text-indigo-700">
+                              {student.batch}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
                         <td className="px-3 py-3">{student.email}</td>
                         <td className="px-3 py-3">{student.phone || "—"}</td>
                         <td className="px-3 py-3">{student.package_ids.length || 0}</td>
@@ -1468,8 +1604,8 @@ export function StudentManagementDashboard() {
                 ["Total Students", students.length, "All Registered", "bg-blue-50 text-blue-700"],
                 ["Assigned Students", assignedCount, "Have Class Access", "bg-green-50 text-green-700"],
                 ["Unassigned Students", unassignedCount, "No Class Assigned", "bg-orange-50 text-orange-700"],
-                ["Active Students", students.length, "Currently Active", "bg-purple-50 text-purple-700"],
-                ["Pending Students", 0, "Awaiting Activation", "bg-sky-50 text-sky-700"],
+                ["Active Students", activeCount, "Currently Active", "bg-purple-50 text-purple-700"],
+                ["Inactive Students", inactiveCount, "Paused Accounts", "bg-sky-50 text-sky-700"],
               ].map(([label, value, detail, tone]) => (
                 <div key={String(label)} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className={`inline-flex rounded-full px-2.5 py-1 text-xs font-black ${tone}`}>{label}</div>
@@ -1513,6 +1649,7 @@ export function StudentManagementDashboard() {
                         </div>
                         <div className="mt-1 text-[10px] font-semibold text-slate-600">
                           Student ID: {selected.student_code || selected.id.slice(0, 8)} · {selected.phone || "No phone"}
+                          {selected.batch ? ` · Batch: ${selected.batch}` : ""}
                         </div>
                         <div className="mt-1 truncate text-[10px] text-slate-500">
                           Email: {selected.email}

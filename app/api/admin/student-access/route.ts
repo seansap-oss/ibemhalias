@@ -3,11 +3,16 @@ import {
   adminError,
   liveService,
   normalizeIndianWhatsAppPhone,
-  randomPassword,
   requireLiveAdmin,
   safeOrigin,
 } from "@/lib/live-class/server";
 import { sendWhatsAppTemplate } from "@/lib/live-class/whatsapp";
+import {
+  fetchAllRows,
+  listAllAuthUsers,
+  normalizeStudentBatch,
+  upsertStudentAccount,
+} from "@/lib/students/provisioning";
 
 export const dynamic = "force-dynamic";
 
@@ -33,53 +38,64 @@ function cleanPaymentSource(value: unknown) {
 
 async function loadData(client: any) {
   const [
-    { data: profiles, error: profileError },
-    { data: enrollments, error: enrollmentError },
+    profiles,
+    enrollments,
     { data: courses, error: courseError },
-    { data: assignments, error: assignmentError },
+    assignments,
     { data: classes, error: classError },
-    { data: prefs, error: prefError },
+    prefs,
+    authUsers,
   ] = await Promise.all([
-    client
-      .from("profiles")
-      .select("id,email,full_name,phone,student_code,whatsapp_opt_in,tier,created_at")
-      .eq("role", "student")
-      .order("created_at", { ascending: false }),
-    client
-      .from("enrollments")
-      .select("user_id,course_id,payment_status,enrolled_via,enrolled_at")
-      .eq("payment_status", "paid"),
+    fetchAllRows((from, to) =>
+      client
+        .from("profiles")
+        .select("id,email,full_name,phone,student_code,whatsapp_opt_in,tier,created_at")
+        .eq("role", "student")
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      client
+        .from("enrollments")
+        .select("user_id,course_id,payment_status,enrolled_via,enrolled_at")
+        .eq("payment_status", "paid")
+        .order("user_id", { ascending: true })
+        .order("course_id", { ascending: true })
+        .range(from, to)
+    ),
     client
       .from("courses")
       .select("id,title")
       .order("title"),
-    client
-      .from("live_class_assignments")
-      .select("student_id,live_class_id,status")
-      .eq("status", "active"),
+    fetchAllRows((from, to) =>
+      client
+        .from("live_class_assignments")
+        .select("student_id,live_class_id,status")
+        .eq("status", "active")
+        .order("student_id", { ascending: true })
+        .order("live_class_id", { ascending: true })
+        .range(from, to)
+    ),
     client
       .from("live_classes")
       .select("id,title,topic,starts_at,status")
       .order("starts_at"),
-    client
-      .from("student_access_preferences")
-      .select("*"),
+    fetchAllRows((from, to) =>
+      client
+        .from("student_access_preferences")
+        .select("*")
+        .order("student_id", { ascending: true })
+        .range(from, to)
+    ),
+    listAllAuthUsers(client),
   ]);
 
-  if (profileError) throw profileError;
-  if (enrollmentError) throw enrollmentError;
   if (courseError) throw courseError;
-  if (assignmentError) throw assignmentError;
   if (classError) throw classError;
-  if (prefError) throw prefError;
-
-  const { data: authPage, error: authListError } =
-    await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
-
-  if (authListError) throw authListError;
 
   const authMap = new Map<string, any>(
-    (authPage?.users || []).map((user: any) => [user.id, user])
+    authUsers.map((user: any) => [user.id, user])
   );
 
   const courseMap = new Map<string, string>(
@@ -132,7 +148,7 @@ async function loadData(client: any) {
     return {
       ...profile,
       account_status: accountStatus,
-      batch: String(authUser?.user_metadata?.batch || ""),
+      batch: normalizeStudentBatch(authUser?.user_metadata?.batch),
       package_ids: packageIds.get(profile.id) || [],
       package_names: packageNames.get(profile.id) || [],
       assigned_class_ids: assignedIds.get(profile.id) || [],
@@ -304,69 +320,84 @@ async function saveAssignment(
   };
 }
 
+const IMPORT_TEMP_PASSWORD =
+  process.env.STUDENT_IMPORT_TEMP_PASSWORD?.trim() || "123456";
+
 async function importStudents(client: any, records: AnyRow[]) {
   let created = 0;
   let skipped = 0;
+  const errors: string[] = [];
 
-  for (const row of records.slice(0, 500)) {
-    const email = String(row.email || "").trim().toLowerCase();
-    const fullName = String(row.fullName || "").trim();
-    const phone = normalizeIndianWhatsAppPhone(row.phone);
+  const normalized = records.map((row) => ({
+    email: String(row.email || "").trim().toLowerCase(),
+    fullName: String(row.fullName || row.full_name || row.firstname || "").trim(),
+    phone: normalizeIndianWhatsAppPhone(row.phone || row.mobile),
+    batch: normalizeStudentBatch(row.batch ?? row.lastname),
+    password:
+      String(row.password || "").trim().length >= 6
+        ? String(row.password).trim()
+        : IMPORT_TEMP_PASSWORD,
+  }));
 
-    if (!email || !fullName || !phone) {
-      skipped += 1;
-      continue;
-    }
+  const candidateEmails = Array.from(
+    new Set(normalized.map((r) => r.email).filter((e) => e.includes("@")))
+  );
+  const existingEmails = new Set<string>();
 
-    const { data: existing } = await client
+  for (let i = 0; i < candidateEmails.length; i += 200) {
+    const chunk = candidateEmails.slice(i, i + 200);
+    if (!chunk.length) continue;
+    const { data: existingRows, error: existingErr } = await client
       .from("profiles")
-      .select("id")
-      .eq("email", email)
-      .maybeSingle();
-
-    if (existing?.id) {
-      skipped += 1;
-      continue;
+      .select("email")
+      .in("email", chunk);
+    if (existingErr) throw existingErr;
+    for (const r of existingRows || []) {
+      if (r.email) existingEmails.add(String(r.email).trim().toLowerCase());
     }
-
-    const password = randomPassword();
-    const { data: authData, error: authError } =
-      await client.auth.admin.createUser({
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: { full_name: fullName },
-      });
-
-    if (authError || !authData.user) {
-      skipped += 1;
-      continue;
-    }
-
-    const { error: profileError } = await client
-      .from("profiles")
-      .upsert(
-        {
-          id: authData.user.id,
-          email,
-          full_name: fullName,
-          phone,
-          role: "student",
-          tier: "free",
-          whatsapp_opt_in: true,
-        },
-        { onConflict: "id" }
-      );
-
-    if (profileError) {
-      skipped += 1;
-      continue;
-    }
-
-    created += 1;
   }
 
-  return { created, skipped };
+  const validQueue: typeof normalized = [];
+  for (const item of normalized) {
+    if (!item.email || !item.email.includes("@") || !item.fullName) {
+      skipped += 1;
+      continue;
+    }
+    if (existingEmails.has(item.email)) {
+      skipped += 1;
+      continue;
+    }
+    existingEmails.add(item.email);
+    validQueue.push(item);
+  }
+
+  const CONCURRENCY = 5;
+  for (let i = 0; i < validQueue.length; i += CONCURRENCY) {
+    const batchSlice = validQueue.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batchSlice.map(async (item) => {
+        try {
+          await upsertStudentAccount(client, {
+            email: item.email,
+            fullName: item.fullName,
+            phone: item.phone || null,
+            password: item.password,
+            batch: item.batch || null,
+            tier: "free",
+            whatsappOptIn: true,
+          });
+          created += 1;
+        } catch (err: any) {
+          skipped += 1;
+          if (errors.length < 15) {
+            errors.push(`${item.email}: ${err?.message || "Failed"}`);
+          }
+        }
+      })
+    );
+  }
+
+  return { created, skipped, errors };
 }
 
 export async function POST(request: NextRequest) {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireCmsAdmin } from "@/lib/supabase/server-session";
 import { getAdminCredentials } from "@/lib/admin-session";
 import { createCmsServiceClient } from "@/lib/supabase/cms-server";
+import { listAllAuthUsers } from "@/lib/students/provisioning";
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +25,10 @@ export async function POST() {
       throw new Error("The test student email must be different from the admin email.");
     }
 
-    const { data: users, error: listError } =
-      await service.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    if (listError) throw listError;
+    const authUsers = await listAllAuthUsers(service);
 
     // Repair the old temporary setup that reused the admin email as a student.
-    const adminAuthUser = users.users.find(
+    const adminAuthUser = authUsers.find(
       (entry) => entry.email?.toLowerCase() === adminEmail
     );
 
@@ -60,7 +59,7 @@ export async function POST() {
       if (adminProfileError) throw adminProfileError;
     }
 
-    let user = users.users.find(
+    let user = authUsers.find(
       (entry) => entry.email?.toLowerCase() === email
     );
 

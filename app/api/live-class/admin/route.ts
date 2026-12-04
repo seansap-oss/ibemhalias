@@ -1,6 +1,6 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
 import { adminError, liveService, normalizeIndianWhatsAppPhone, randomPassword, requireLiveAdmin, safeOrigin } from "@/lib/live-class/server";
-import { upsertStudentAccount } from "@/lib/students/provisioning";
+import { fetchAllRows, normalizeStudentBatch, upsertStudentAccount } from "@/lib/students/provisioning";
 import { sendWhatsAppTemplate, whatsappStatus } from "@/lib/live-class/whatsapp";
 import { getZoomClassMode, parseZoomClassMode, saveZoomClassMode } from "@/lib/zoom/class-mode";
 
@@ -57,14 +57,37 @@ async function schedule(client: any) {
 }
 
 async function students(client: any) {
-  const [{ data: profiles, error }, { data: enrollments }, { data: courses }, { data: assignments }, { data: classes }] = await Promise.all([
-    client.from("profiles").select("id,email,full_name,phone,student_code,whatsapp_opt_in,tier,created_at").eq("role", "student").order("created_at", { ascending: false }),
-    client.from("enrollments").select("user_id,course_id,payment_status").eq("payment_status", "paid"),
+  const [profiles, enrollments, { data: courses }, assignments, { data: classes }] = await Promise.all([
+    fetchAllRows((from, to) =>
+      client
+        .from("profiles")
+        .select("id,email,full_name,phone,student_code,whatsapp_opt_in,tier,created_at")
+        .eq("role", "student")
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      client
+        .from("enrollments")
+        .select("user_id,course_id,payment_status")
+        .eq("payment_status", "paid")
+        .order("user_id", { ascending: true })
+        .order("course_id", { ascending: true })
+        .range(from, to)
+    ),
     client.from("courses").select("id,title,is_published,price_inr"),
-    client.from("live_class_assignments").select("student_id,live_class_id,status").eq("status", "active"),
+    fetchAllRows((from, to) =>
+      client
+        .from("live_class_assignments")
+        .select("student_id,live_class_id,status")
+        .eq("status", "active")
+        .order("student_id", { ascending: true })
+        .order("live_class_id", { ascending: true })
+        .range(from, to)
+    ),
     client.from("live_classes").select("id,title,topic,starts_at,status"),
   ]);
-  if (error) throw error;
   const courseMap = new Map<string, string>((courses || []).map((x: AnyRow): [string, string] => [x.id, String(x.title || "")]));
   const assignmentCount = new Map<string, number>();
   for (const a of assignments || []) assignmentCount.set(a.student_id, (assignmentCount.get(a.student_id) || 0) + 1);
@@ -331,6 +354,7 @@ export async function POST(request: NextRequest) {
         fullName,
         phone,
         password,
+        batch: normalizeStudentBatch(body.batch),
         tier: "free",
         whatsappOptIn: body.whatsappOptIn !== false,
       });
@@ -421,8 +445,8 @@ export async function POST(request: NextRequest) {
 
       const batch =
         body.batch !== undefined
-          ? String(body.batch || "").trim()
-          : String(authData.user.user_metadata?.batch || "");
+          ? normalizeStudentBatch(body.batch)
+          : normalizeStudentBatch(authData.user.user_metadata?.batch);
 
       const remarks =
         body.remarks !== undefined
