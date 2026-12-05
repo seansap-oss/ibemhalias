@@ -144,16 +144,20 @@ export async function triggerSuperAdminSecurityAlert(
         createdAt: new Date().toISOString(),
       };
 
-      await db.from("cms_content").insert({
+      const { error: insertAlertErr } = await db.from("cms_content").insert({
         section_path: SECURITY_ALERTS_SECTION,
         title: params.title.slice(0, 180),
         month_label: params.actor.slice(0, 120),
         date_label: params.source.slice(0, 120),
         description: JSON.stringify(payload),
-        media_type: "note",
+        media_type: "file",
         is_published: false,
         access_level: "premium",
+        access_key: "general_premium",
       });
+      if (insertAlertErr) {
+        console.error("Failed to record Super Admin security alert:", insertAlertErr.message);
+      }
 
       await logAdminWork("SECURITY ALERT: UPI/QR Lock", params.source, params.reason);
       await sendSecurityAlertEmail(
