@@ -4,6 +4,10 @@ import { createSessionClient } from "@/lib/supabase/server-session";
 import { getPaymentTemplates, renderPaymentTemplate } from "@/lib/commerce/payment-templates";
 import { sendPendingPaymentEmail } from "@/lib/commerce/receipt-email";
 import { checkRateLimit, getClientIp, recordRateLimitHit } from "@/lib/rate-limit";
+import {
+  getVerifiedInstitutePaymentSettings,
+  triggerSuperAdminSecurityAlert,
+} from "@/lib/commerce/upi-integrity";
 
 export const runtime = "nodejs";
 const uuid = (value: unknown) => /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(String(value || ""));
@@ -30,6 +34,43 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Enter a valid name, 10+ digit phone, email, UPI reference and 1 to 10 courses." }, { status: 400 });
     }
     const db = createCmsServiceClient();
+    const paymentState = await getVerifiedInstitutePaymentSettings(db);
+    if (!paymentState.checkoutAllowed) {
+      return NextResponse.json(
+        {
+          error:
+            "Online UPI checkout is temporarily locked pending Super Admin verification. Please contact Ibemhal IAS support.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const expectedVpa = String(body.expectedVpa || "").trim();
+    const expectedLockDigest = String(body.expectedLockDigest || "").trim();
+    if (
+      (expectedVpa && paymentState.vpa && expectedVpa !== paymentState.vpa) ||
+      (expectedLockDigest &&
+        paymentState.lockDigest &&
+        expectedLockDigest !== paymentState.lockDigest)
+    ) {
+      await triggerSuperAdminSecurityAlert(db, {
+        title: "TAMPER DETECTED: Checkout UPI mismatch",
+        actor: email || "Checkout Client",
+        source: `/api/checkout/orders (${getClientIp(request)})`,
+        reason: "Client checkout UPI/lock digest did not match sealed Super Admin config.",
+        attemptedVpa: expectedVpa || null,
+        lockedVpa: paymentState.vpa,
+        freezeCheckout: true,
+      });
+      return NextResponse.json(
+        {
+          error:
+            "Payment verification mismatch detected. Checkout has been paused for Super Admin review.",
+        },
+        { status: 409 }
+      );
+    }
+
     const session = await createSessionClient();
     const { data: { user } } = await session.auth.getUser();
     const buyerId = user?.email?.toLowerCase() === email ? user.id : null;

@@ -4,7 +4,15 @@ import { canManageCourses } from "@/lib/course-admin";
 import { canViewDirector } from "@/lib/director-access";
 import { hasOwnerSession } from "@/lib/super-admin";
 import { createCmsServiceClient } from "@/lib/supabase/cms-server";
-import { logAdminWork } from "@/lib/admin-audit";
+import { logAdminWork, resolveActorIdentity } from "@/lib/admin-audit";
+import { getClientIp } from "@/lib/rate-limit";
+import {
+  getVerifiedInstitutePaymentSettings,
+  listSuperAdminSecurityAlerts,
+  lockOfficialUpiAndQr,
+  resolveSecurityAlertsAndUnfreeze,
+  triggerSuperAdminSecurityAlert,
+} from "@/lib/commerce/upi-integrity";
 
 export const dynamic = "force-dynamic";
 
@@ -411,6 +419,11 @@ export async function GET() {
     };
   });
 
+  const [upiIntegrity, securityAlerts] = await Promise.all([
+    getVerifiedInstitutePaymentSettings(db),
+    isOwner ? listSuperAdminSecurityAlerts(db) : Promise.resolve([]),
+  ]);
+
   return NextResponse.json(
     {
       isOwner,
@@ -423,6 +436,8 @@ export async function GET() {
           qrConfigRes.data?.description ||
           "Make sure you are sending payment to the right QR code for Ibemhal IAS.",
       },
+      upiIntegrity,
+      securityAlerts,
       courses,
       summary: {
         online_income_paise: onlineIncomePaise,
@@ -475,50 +490,49 @@ export async function POST(request: NextRequest) {
       String(body.payment_note || "").trim() ||
       `Make sure you are sending payment to the right QR code for ${instituteName}.`;
 
-    if (upiId && !/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9.-]{2,64}$/.test(upiId)) {
-      return NextResponse.json({ error: "Enter a valid UPI ID (e.g. name@bank)." }, { status: 400 });
-    }
-
-    const { error: upiErr } = await db
-      .from("avit_receipt_delivery_settings")
-      .update({ payment_upi_id: upiId || null, updated_at: new Date().toISOString() })
-      .eq("institute_name", "Ibemhal IAS");
-
-    if (upiErr) {
-      return NextResponse.json({ error: upiErr.message }, { status: 500 });
-    }
-
-    const existingQr = await db
-      .from("cms_content")
-      .select("id")
-      .eq("section_path", "payment-qr-config")
-      .limit(1)
-      .maybeSingle();
-
-    if (existingQr.data?.id) {
-      const { error: qrErr } = await db
-        .from("cms_content")
-        .update({
-          title: instituteName,
-          external_url: qrImageUrl || null,
-          description: paymentNote,
-        })
-        .eq("id", existingQr.data.id);
-      if (qrErr) return NextResponse.json({ error: qrErr.message }, { status: 500 });
-    } else {
-      const { error: qrErr } = await db.from("cms_content").insert({
-        section_path: "payment-qr-config",
-        title: instituteName,
-        external_url: qrImageUrl || null,
-        description: paymentNote,
-        media_type: "image",
-        is_published: false,
-        access_level: "premium",
+    if (!isOwner) {
+      const actor = await resolveActorIdentity();
+      const ip = getClientIp(request);
+      const currentState = await getVerifiedInstitutePaymentSettings(db);
+      await triggerSuperAdminSecurityAlert(db, {
+        title: "SECURITY ALERT: Unauthorized attempt to change Institute UPI/QR",
+        actor,
+        source: `/api/erp/summary (${ip})`,
+        reason: "Non-Super-Admin attempted to modify locked Institute UPI ID or QR Code.",
+        attemptedVpa: upiId || null,
+        attemptedQrUrl: qrImageUrl || null,
+        lockedVpa: currentState.vpa,
+        lockedQrUrl: currentState.qrImageUrl,
+        freezeCheckout: true,
       });
-      if (qrErr) return NextResponse.json({ error: qrErr.message }, { status: 500 });
+      return NextResponse.json(
+        {
+          error:
+            "Only Super Admin or Developer can modify Institute UPI ID & QR Code. This attempt triggered a Super Admin alert and paused checkout.",
+        },
+        { status: 403 }
+      );
     }
 
-    await logAdminWork("Updated Institute UPI & QR Settings", instituteName, upiId || "QR updated");
+    try {
+      const lock = await lockOfficialUpiAndQr(db, {
+        vpa: upiId,
+        qrImageUrl,
+        instituteName,
+        paymentNote,
+        lockedBy: "Super Admin",
+      });
+      return NextResponse.json({ ok: true, lockDigest: lock.signature.slice(0, 16) });
+    } catch (err: any) {
+      return NextResponse.json({ error: err?.message || "Invalid payment settings" }, { status: 400 });
+    }
+  }
+
+  if (body.action === "resolve_upi_security_alerts") {
+    if (!isOwner) {
+      return NextResponse.json({ error: "Super Admin access required." }, { status: 403 });
+    }
+    await resolveSecurityAlertsAndUnfreeze(db, "Super Admin", true);
     return NextResponse.json({ ok: true });
   }
 

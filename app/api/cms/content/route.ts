@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createCmsServiceClient } from "@/lib/supabase/cms-server";
-import { logAdminWork } from "@/lib/admin-audit";
+import { logAdminWork, resolveActorIdentity } from "@/lib/admin-audit";
 import { createSessionClient, requireCmsAdmin } from "@/lib/supabase/server-session";
+import { hasOwnerSession } from "@/lib/super-admin";
+import { getClientIp } from "@/lib/rate-limit";
+import {
+  PAYMENT_QR_SECTION,
+  SECURITY_ALERTS_SECTION,
+  triggerSuperAdminSecurityAlert,
+} from "@/lib/commerce/upi-integrity";
 
 const BUCKET = "cms-content";
 
@@ -102,6 +109,25 @@ export async function POST(request: NextRequest) {
     const user = await requireCmsAdmin();
     const body = await request.json();
     if (!body.section_path || !body.title || !body.media_type) return NextResponse.json({ error: "section_path, title and media_type are required" }, { status: 400 });
+
+    const section = String(body.section_path || "").trim();
+    if (section === PAYMENT_QR_SECTION || section === SECURITY_ALERTS_SECTION) {
+      if (!(await hasOwnerSession())) {
+        const db = createCmsServiceClient();
+        await triggerSuperAdminSecurityAlert(db, {
+          title: `SECURITY ALERT: Unauthorized CMS write to ${section}`,
+          actor: await resolveActorIdentity(),
+          source: `/api/cms/content (${getClientIp(request)})`,
+          reason: `Attempted unauthorized CMS insert into protected section "${section}".`,
+          attemptedQrUrl: body.external_url || null,
+          freezeCheckout: true,
+        });
+        return NextResponse.json(
+          { error: "Only Super Admin can modify payment QR configuration." },
+          { status: 403 }
+        );
+      }
+    }
 
     const accessLevel = body.access_level === "premium" ? "premium" : "free";
     const insertRow: Record<string, unknown> = {

@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { createCmsServiceClient } from "@/lib/supabase/cms-server";
 import { canManageCourses } from "@/lib/course-admin";
+import { hasOwnerSession } from "@/lib/super-admin";
+import { resolveActorIdentity } from "@/lib/admin-audit";
+import { getClientIp } from "@/lib/rate-limit";
+import {
+  PAYMENT_QR_SECTION,
+  triggerSuperAdminSecurityAlert,
+} from "@/lib/commerce/upi-integrity";
 
 const BUCKET = "cms-content";
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
@@ -59,9 +66,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const sectionPath = String(formData.get("section_path") || "general")
+    const sectionPath = String(
+      formData.get("section_path") || formData.get("sectionPath") || "general"
+    )
       .replace(/^\/+/, "")
       .replace(/[^\w\-\/]+/g, "-");
+
+    if (sectionPath === PAYMENT_QR_SECTION && !(await hasOwnerSession())) {
+      const db = createCmsServiceClient();
+      await triggerSuperAdminSecurityAlert(db, {
+        title: "SECURITY ALERT: Unauthorized QR image upload attempt",
+        actor: await resolveActorIdentity(),
+        source: `/api/cms/upload (${getClientIp(request)})`,
+        reason: "Non-Super-Admin attempted to upload a replacement payment QR image.",
+        freezeCheckout: true,
+      });
+      return NextResponse.json(
+        {
+          error:
+            "Only Super Admin or Developer can upload or replace the Checkout QR Code. This attempt triggered a Super Admin alert and paused checkout.",
+        },
+        { status: 403 }
+      );
+    }
 
     const path = `${sectionPath}/${Date.now()}-${randomUUID()}-${safeName(file.name)}`;
 
@@ -74,11 +101,20 @@ export async function POST(request: NextRequest) {
 
     if (error) throw error;
 
+    let url: string | null = null;
+    if (sectionPath === PAYMENT_QR_SECTION) {
+      const { data: signed } = await supabase.storage
+        .from(BUCKET)
+        .createSignedUrl(path, 60 * 60 * 24 * 365 * 5);
+      url = signed?.signedUrl || null;
+    }
+
     return NextResponse.json({
       storage_path: path,
       file_name: file.name,
       file_size: file.size,
       mime_type: file.type || null,
+      ...(url ? { url } : {}),
     });
   } catch (error: any) {
     const message = error?.message || "Upload failed";

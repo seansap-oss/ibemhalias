@@ -12,6 +12,11 @@ import {
   clearRateLimit,
   recordRateLimitHit,
 } from "../lib/rate-limit.ts";
+import {
+  buildSignedUpiLockRecord,
+  detectUpiTamperReason,
+  verifyUpiSealSignature,
+} from "../lib/commerce/upi-seal.ts";
 
 test("tokenizeSafeInlineMarkdown neutralizes HTML/XSS payloads into plain text", () => {
   const payload = '**Polity** <img src=x onerror="alert(1)"> `Art 32` & *Ethics*';
@@ -70,4 +75,70 @@ test("rate limiter blocks after threshold and resets on clearRateLimit", () => {
   assert.equal(blocked.remaining, 0);
   clearRateLimit(key);
   assert.equal(checkRateLimit(key, 3, 60_000).allowed, true);
+});
+
+test("UPI/QR integrity seal verifies Super Admin lock and detects tampering", () => {
+  const secret = "unit-test-upi-lock-secret-32-bytes";
+  const lock = buildSignedUpiLockRecord(
+    {
+      vpa: "ibemhalias@sbi",
+      qrImageUrl: "https://example.supabase.co/storage/v1/object/sign/qr.png",
+      instituteName: "Ibemhal IAS",
+      paymentNote: "Make sure you are sending payment to the right QR code for Ibemhal IAS.",
+    },
+    "Super Admin",
+    secret
+  );
+
+  assert.equal(verifyUpiSealSignature(lock, secret), true);
+  assert.equal(
+    detectUpiTamperReason({
+      lockRecord: lock,
+      dbVpa: "ibemhalias@sbi",
+      dbQrImageUrl: "https://example.supabase.co/storage/v1/object/sign/qr.png",
+      dbInstituteName: "Ibemhal IAS",
+      qrRowCount: 1,
+      explicitSecret: secret,
+    }),
+    null
+  );
+
+  // Tamper UPI VPA
+  assert.ok(
+    detectUpiTamperReason({
+      lockRecord: lock,
+      dbVpa: "attacker@ybl",
+      dbQrImageUrl: lock.qrImageUrl,
+      dbInstituteName: "Ibemhal IAS",
+      qrRowCount: 1,
+      explicitSecret: secret,
+    })
+  );
+
+  // Tamper QR image URL
+  assert.ok(
+    detectUpiTamperReason({
+      lockRecord: lock,
+      dbVpa: lock.vpa,
+      dbQrImageUrl: "https://evil.example/fake-qr.png",
+      dbInstituteName: "Ibemhal IAS",
+      qrRowCount: 1,
+      explicitSecret: secret,
+    })
+  );
+
+  // Duplicate QR row injection
+  assert.ok(
+    detectUpiTamperReason({
+      lockRecord: lock,
+      dbVpa: lock.vpa,
+      dbQrImageUrl: lock.qrImageUrl,
+      dbInstituteName: "Ibemhal IAS",
+      qrRowCount: 2,
+      explicitSecret: secret,
+    })
+  );
+
+  // Forged signature
+  assert.equal(verifyUpiSealSignature({ ...lock, vpa: "attacker@ybl" }, secret), false);
 });

@@ -114,6 +114,24 @@ interface ErpResponse {
     qrImageUrl: string;
     paymentNote: string;
   };
+  upiIntegrity?: {
+    status: "LOCKED" | "UNCONFIGURED" | "UNSEALED" | "TAMPERED_FROZEN";
+    checkoutAllowed: boolean;
+    tamperReason: string | null;
+    lockedBy: string | null;
+    lockedAt: string | null;
+    envPinned: boolean;
+  };
+  securityAlerts?: Array<{
+    id: string;
+    title: string;
+    actor: string;
+    source: string;
+    reason: string;
+    attemptedVpa: string | null;
+    resolved: boolean;
+    createdAt: string;
+  }>;
   courses: CourseOption[];
   summary: ErpSummary;
   daily: PeriodRow[];
@@ -908,28 +926,87 @@ export function ErpFinancePanel() {
               Institute UPI ID &amp; Checkout QR Code Settings
             </h3>
             <p className="text-xs text-slate-600">
-              Everything saved here reflects live on every Course Checkout page (`/courses`).
+              Cryptographically locked on checkout. Only Super Admin or Developer can modify UPI ID or QR Code; any unauthorized attempt triggers a Super Admin alert and pauses payments.
             </p>
           </div>
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-black ${
+              data.upiIntegrity?.status === "TAMPERED_FROZEN"
+                ? "bg-red-100 text-red-700"
+                : data.upiIntegrity?.status === "LOCKED"
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-amber-100 text-amber-800"
+            }`}
+          >
+            {data.upiIntegrity?.status === "TAMPERED_FROZEN"
+              ? "TAMPER ALERT — CHECKOUT FROZEN"
+              : data.upiIntegrity?.status === "LOCKED"
+                ? "SEALED & VERIFIED"
+                : data.upiIntegrity?.status || "UNCONFIGURED"}
+          </span>
         </div>
+
+        {data.upiIntegrity?.status === "TAMPERED_FROZEN" && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 p-3 text-xs font-semibold text-red-800">
+            <span>
+              Security Alert: {data.upiIntegrity.tamperReason || "Unauthorized UPI/QR modification detected."} Checkout is paused.
+            </span>
+            {data.isOwner && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const r = await fetch("/api/erp/summary", {
+                      method: "POST",
+                      headers: { "content-type": "application/json" },
+                      body: JSON.stringify({ action: "resolve_upi_security_alerts" }),
+                    });
+                    if (r.ok) {
+                      setStatusMsg("Security alerts resolved and checkout unfrozen.");
+                      await load();
+                    }
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="rounded-lg bg-red-700 px-3 py-1.5 font-bold text-white"
+              >
+                Super Admin: Unfreeze Checkout
+              </button>
+            )}
+          </div>
+        )}
+
+        {!data.isOwner && (
+          <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+            Read-only for Admin/Director: Only Super Admin (`/owner/login`) or Developer can change the Institute UPI ID or QR Code.
+          </div>
+        )}
+
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div>
             <label className="block text-xs font-bold uppercase text-slate-700">Institute Name</label>
             <input
               required
+              readOnly={!data.isOwner}
+              disabled={!data.isOwner}
               value={instNameInput}
               onChange={(e) => setInstNameInput(e.target.value)}
               placeholder="Ibemhal IAS"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-950"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-950 disabled:bg-slate-100"
             />
           </div>
           <div>
             <label className="block text-xs font-bold uppercase text-slate-700">Company UPI ID</label>
             <input
+              readOnly={!data.isOwner}
+              disabled={!data.isOwner}
               value={upiInput}
               onChange={(e) => setUpiInput(e.target.value)}
               placeholder="e.g. ibemhalias@sbi"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-950"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-950 disabled:bg-slate-100"
             />
           </div>
           <div>
@@ -938,11 +1015,11 @@ export function ErpFinancePanel() {
               <input
                 type="file"
                 accept="image/*"
-                disabled={uploadingQr}
+                disabled={!data.isOwner || uploadingQr}
                 onChange={(e) => void handleQrUpload(e.target.files?.[0] || null)}
-                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs disabled:bg-slate-100"
               />
-              {qrImageUrlInput && (
+              {qrImageUrlInput && data.isOwner && (
                 <button
                   type="button"
                   onClick={() => setQrImageUrlInput("")}
@@ -956,18 +1033,22 @@ export function ErpFinancePanel() {
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <input
+            readOnly={!data.isOwner}
+            disabled={!data.isOwner}
             value={paymentNoteInput}
             onChange={(e) => setPaymentNoteInput(e.target.value)}
             placeholder="Make sure you are sending payment to the right QR code for Ibemhal IAS."
-            className="min-w-[260px] flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-950"
+            className="min-w-[260px] flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-950 disabled:bg-slate-100"
           />
-          <button
-            disabled={busy || uploadingQr}
-            type="submit"
-            className="rounded-xl bg-[#14256f] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
-          >
-            {uploadingQr ? "Uploading QR…" : "Save UPI & QR Settings"}
-          </button>
+          {data.isOwner && (
+            <button
+              disabled={busy || uploadingQr}
+              type="submit"
+              className="rounded-xl bg-[#14256f] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+            >
+              {uploadingQr ? "Uploading QR…" : "Lock & Save UPI & QR Settings"}
+            </button>
+          )}
         </div>
       </form>
 

@@ -74,6 +74,10 @@ export function UpiCheckoutModal({
   const [orderId, setOrderId] = React.useState("");
   const [upiUtr, setUpiUtr] = React.useState("");
   const [centreVpa, setCentreVpa] = React.useState("");
+  const [qrImageUrl, setQrImageUrl] = React.useState<string | null>(null);
+  const [checkoutAllowed, setCheckoutAllowed] = React.useState(false);
+  const [lockDigest, setLockDigest] = React.useState<string | null>(null);
+  const [copiedVpa, setCopiedVpa] = React.useState(false);
 
   const basePrice = course ? course.discountedPrice ?? course.price : 0;
   const finalPrice = validation?.valid ? validation.finalPrice : basePrice;
@@ -83,7 +87,24 @@ export function UpiCheckoutModal({
     const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
     setIsMobile(/android|iphone|ipad|ipod|mobile/i.test(ua));
   }, []);
-  React.useEffect(() => { if(open) fetch("/api/checkout/payment-settings",{cache:"no-store"}).then(r=>r.json()).then(j=>setCentreVpa(j.vpa||"")).catch(()=>setCentreVpa("")); },[open]);
+  React.useEffect(() => {
+    if (!open) return;
+    fetch("/api/checkout/payment-settings", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        const allowed = Boolean(j.checkoutAllowed);
+        setCheckoutAllowed(allowed);
+        setCentreVpa(allowed ? j.vpa || "" : "");
+        setQrImageUrl(allowed ? j.qrImageUrl || null : null);
+        setLockDigest(allowed ? j.lockDigest || null : null);
+      })
+      .catch(() => {
+        setCheckoutAllowed(false);
+        setCentreVpa("");
+        setQrImageUrl(null);
+        setLockDigest(null);
+      });
+  }, [open]);
 
   React.useEffect(() => {
     if (open) {
@@ -173,10 +194,27 @@ export function UpiCheckoutModal({
 
   /* ---------------- Step 4 — confirm ---------------- */
   const confirmPayment = async () => {
+    if (!checkoutAllowed) {
+      setAccountError("Payments are paused pending Super Admin UPI/QR verification.");
+      return;
+    }
     if (upiUtr.trim().length < 6) { setAccountError("Enter the UPI transaction ID from your payment app."); return; }
     setConfirming(true);
     try {
-      const response = await fetch("/api/checkout/orders", {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({courseId:course.id,name:details.name,email:details.email,phone:details.phone,promoCode:validation?.valid?validation.code:null,paymentReference:upiUtr.trim()})});
+      const response = await fetch("/api/checkout/orders", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          courseId: course.id,
+          name: details.name,
+          email: details.email,
+          phone: details.phone,
+          promoCode: validation?.valid ? validation.code : null,
+          paymentReference: upiUtr.trim(),
+          expectedVpa: centreVpa || null,
+          expectedLockDigest: lockDigest || null,
+        }),
+      });
       const result = await response.json();
       if(!response.ok) throw new Error(result.error||"Unable to record your payment");
       setOrderId(result.order.id);hapticSuccess();setEnrolled(true);
@@ -394,8 +432,10 @@ export function UpiCheckoutModal({
                       <Button variant="outline" onClick={() => setStep(1)} className="flex-1">
                         <ArrowLeft className="mr-2 h-4 w-4" />Back
                       </Button>
-                      <Button onClick={() => setStep(3)} disabled={!centreVpa} className="flex-1">
-                        {centreVpa ? `Pay ${formatInr(finalPrice)}` : "Payment setup pending"}
+                      <Button onClick={() => setStep(3)} disabled={!checkoutAllowed || (!centreVpa && !qrImageUrl)} className="flex-1">
+                        {checkoutAllowed && (centreVpa || qrImageUrl)
+                          ? `Pay ${formatInr(finalPrice)}`
+                          : "Payment locked by security"}
                       </Button>
                     </div>
                   </motion.div>
@@ -445,18 +485,30 @@ export function UpiCheckoutModal({
                           Scan with any UPI app
                         </p>
                         <div className="rounded-xl border-2 border-primary/20 bg-white p-3 shadow-lg">
-                          <QrCode value={upiLink} size={220} logoText="II" />
+                          {qrImageUrl ? (
+                            <img src={qrImageUrl} alt="Ibemhal IAS Official UPI QR" className="h-[220px] w-[220px] rounded-lg object-contain" />
+                          ) : upiLink ? (
+                            <QrCode value={upiLink} size={220} logoText="II" />
+                          ) : null}
                         </div>
-                        <div className="flex items-center gap-2 text-xs">
-                          <code className="rounded bg-muted px-2 py-1 font-mono">{centreVpa}</code>
-                          <button
-                            onClick={() => navigator.clipboard?.writeText(UPI_CONFIG.vpa)}
-                            className="p-1 rounded hover:bg-muted"
-                            aria-label="Copy UPI ID"
-                          >
-                            <Copy className="h-3 w-3" />
-                          </button>
-                        </div>
+                        {centreVpa ? (
+                          <div className="flex items-center gap-2 text-xs">
+                            <code className="rounded bg-muted px-2 py-1 font-mono">{centreVpa}</code>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(centreVpa);
+                                setCopiedVpa(true);
+                                setTimeout(() => setCopiedVpa(false), 1800);
+                              }}
+                              className="inline-flex items-center gap-1 rounded px-2 py-1 hover:bg-muted"
+                              aria-label="Copy UPI ID"
+                            >
+                              <Copy className="h-3 w-3" />
+                              {copiedVpa ? "Copied" : "Copy"}
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     )}
 

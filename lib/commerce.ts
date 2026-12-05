@@ -150,7 +150,7 @@ export function formatInr(amount: number): string {
 // UPI configuration
 // ---------------------------------------------------------------------
 export const UPI_CONFIG = {
-  vpa: process.env.NEXT_PUBLIC_UPI_VPA || "ibemhal@upi",
+  vpa: process.env.NEXT_PUBLIC_UPI_VPA || "",
   payeeName: process.env.NEXT_PUBLIC_UPI_PAYEE || "IbemhalIAS",
   whatsapp: process.env.NEXT_PUBLIC_INSTITUTE_WHATSAPP || "919876543210",
   phone: process.env.NEXT_PUBLIC_INSTITUTE_PHONE || "+919876543210",
@@ -163,8 +163,10 @@ export function buildUpiLink(params: {
   transactionRef?: string;
   vpa?: string;
 }): string {
+  const pa = (params.vpa || UPI_CONFIG.vpa).trim();
+  if (!pa) return "";
   const q = new URLSearchParams({
-    pa: params.vpa || UPI_CONFIG.vpa,
+    pa,
     pn: UPI_CONFIG.payeeName,
     am: params.amount.toFixed(2),
     cu: "INR",
