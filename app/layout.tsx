@@ -9,6 +9,7 @@ import { MobileBottomBar, MobileBottomBarSpacer } from "@/components/navigation/
 import { DeviceGuard } from "@/components/security/device-guard";
 import { ScreenCaptureShield } from "@/components/security/screen-capture-shield";
 import { ActivityTracker } from "@/components/providers/activity-tracker";
+import { ClickTracker } from "@/components/analytics/click-tracker";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
@@ -67,6 +68,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <ScreenCaptureShield>
               {children}
               <ActivityTracker />
+              <ClickTracker />
               <MobileBottomBarSpacer />
               <MobileBottomBar />
             </ScreenCaptureShield>

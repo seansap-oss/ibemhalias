@@ -3,6 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { ErpFinancePanel } from "@/components/admin/erp-finance-panel";
+import { PayrollErpPanel } from "@/components/admin/payroll-erp-panel";
+import { ClickAnalyticsPanel } from "@/components/analytics/click-analytics-panel";
 import { SITE_VERSION } from "@/lib/site-version";
 
 type Order = {
@@ -52,7 +54,7 @@ type Report = {
 const money = (p: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(p / 100);
 
-export function FinanceWorkspace({ view = "overview" }: { view?: "overview" | "students" | "fees" }) {
+export function FinanceWorkspace({ view = "overview" }: { view?: "overview" | "students" | "fees" | "payroll" }) {
   const [report, setReport] = React.useState<Report | null>(null);
   const [error, setError] = React.useState("");
   const [search, setSearch] = React.useState("");
@@ -112,6 +114,7 @@ export function FinanceWorkspace({ view = "overview" }: { view?: "overview" | "s
     { href: "/admin/finance/students", label: "Student records" },
     { href: "/admin/finance/fees", label: "Fees & receipts" },
     { href: "/admin/finance/payments", label: "Review UPI payments" },
+    { href: "/admin/finance/payroll", label: "Staff & Payroll" },
   ];
 
   async function handleReviewUpi(id: string, action: "verify" | "reject") {
@@ -293,7 +296,9 @@ export function FinanceWorkspace({ view = "overview" }: { view?: "overview" | "s
                 ? "Finance overview"
                 : view === "students"
                   ? "Student records"
-                  : "Fees & receipts"}
+                  : view === "payroll"
+                    ? "Staff & Teacher Payroll"
+                    : "Fees & receipts"}
             </h1>
             <p className="text-sm text-slate-600">
               Live Online UPI verification, Walk-In office admissions, and unified ERP totals.
@@ -329,7 +334,9 @@ export function FinanceWorkspace({ view = "overview" }: { view?: "overview" | "s
                   ? "/admin/finance"
                   : view === "students"
                     ? "/admin/finance/students"
-                    : "/admin/finance/fees")
+                    : view === "payroll"
+                      ? "/admin/finance/payroll"
+                      : "/admin/finance/fees")
                   ? "bg-[#202b70] text-white"
                   : "border bg-white"
               }`}
@@ -486,7 +493,11 @@ export function FinanceWorkspace({ view = "overview" }: { view?: "overview" | "s
               </section>
             )}
 
-            {view === "students" ? (
+            {view === "payroll" ? (
+              <div className="mt-5">
+                <PayrollErpPanel />
+              </div>
+            ) : view === "students" ? (
               <section className="mt-5 rounded-2xl border bg-white p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-xl font-black">Registered students · {students.length}</h2>
@@ -665,8 +676,9 @@ export function FinanceWorkspace({ view = "overview" }: { view?: "overview" | "s
                   Static UPI QR payments require a quick bank/GPay check before clicking Verify &amp; Enroll. Walk-in payments record and enroll immediately.
                 </p>
                 {view === "overview" && (
-                  <div className="mt-6">
+                  <div className="mt-6 space-y-6">
                     <ErpFinancePanel />
+                    <ClickAnalyticsPanel />
                   </div>
                 )}
               </>

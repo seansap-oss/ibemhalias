@@ -1,11 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkOwnerPassword, issueOwnerToken, OWNER_COOKIE, ownerConfigured } from "@/lib/super-admin";
+import {
+  getSuperAdminVault,
+  issueOwnerToken,
+  OWNER_COOKIE,
+  ownerConfigured,
+  verifyOwnerCredentials,
+} from "@/lib/super-admin";
 import { createAdminSessionToken, getAdminCookieName } from "@/lib/admin-session";
-import { createCmsServiceClient } from "@/lib/supabase/cms-server";
 import { checkRateLimit, clearRateLimit, getClientIp, recordRateLimitHit } from "@/lib/rate-limit";
+
 export const runtime = "nodejs";
+
+export async function GET() {
+  const vault = await getSuperAdminVault();
+  return NextResponse.json(
+    {
+      vaultConfigured: Boolean(vault),
+      usernameRequired: Boolean(vault || process.env.AVIT_OWNER_USERNAME),
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
+}
+
 export async function POST(request: NextRequest) {
-  if (!ownerConfigured()) return NextResponse.json({ error: "Owner account is not configured." }, { status: 503 });
+  if (!ownerConfigured()) {
+    return NextResponse.json({ error: "Owner session secret is not configured." }, { status: 503 });
+  }
   const ip = getClientIp(request);
   const rlKey = `owner-login:${ip}`;
   const rl = checkRateLimit(rlKey, 5, 15 * 60_000);
@@ -15,26 +35,39 @@ export async function POST(request: NextRequest) {
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
     );
   }
+
   const body = await request.json().catch(() => ({}));
-  if (typeof body.password !== "string" || !checkOwnerPassword(body.password)) {
+  const username = typeof body.username === "string" ? body.username : "";
+  const password = typeof body.password === "string" ? body.password : "";
+
+  const ok = await verifyOwnerCredentials(username, password);
+  if (!ok) {
     recordRateLimitHit(rlKey, 15 * 60_000);
-    return NextResponse.json({ error: "Invalid credentials." }, { status: 401 });
+    return NextResponse.json({ error: "Invalid Super Admin credentials." }, { status: 401 });
   }
+
   clearRateLimit(rlKey);
   const adminToken = await createAdminSessionToken("owner:avit-solutions").catch(() => null);
-  const { data: activity } = await createCmsServiceClient()
-    .from("activity_sessions")
-    .insert({ identity: "AViT owner", role: "owner" })
-    .select("id")
-    .single();
-  const response = NextResponse.json({ ok: true });
-  response.cookies.set(OWNER_COOKIE, issueOwnerToken(), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge: 8 * 3600 });
+
+  // Stealth / Radar-Free: Do NOT insert into activity_sessions so Director never sees Super Admin.
+  const response = NextResponse.json({ ok: true, stealth: true });
+  response.cookies.set(OWNER_COOKIE, issueOwnerToken(), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/",
+    maxAge: 8 * 3600,
+  });
   if (adminToken) {
-    response.cookies.set(getAdminCookieName(), adminToken, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 8 * 3600 });
+    response.cookies.set(getAdminCookieName(), adminToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 8 * 3600,
+    });
   }
-  if (activity?.id) {
-    response.cookies.set("avit_activity_session", activity.id, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 8 * 3600 });
-  }
+  response.cookies.delete("avit_activity_session");
   response.headers.set("Cache-Control", "no-store");
   return response;
 }

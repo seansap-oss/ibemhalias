@@ -212,6 +212,7 @@ export function UpiCheckoutModal({
           promoCode: validation?.valid ? validation.code : null,
           paymentReference: upiUtr.trim(),
           expectedVpa: centreVpa || null,
+          expectedQrUrl: qrImageUrl || null,
           expectedLockDigest: lockDigest || null,
         }),
       });

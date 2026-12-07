@@ -46,20 +46,24 @@ export async function POST(request: NextRequest) {
     }
 
     const expectedVpa = String(body.expectedVpa || "").trim();
+    const expectedQrUrl = String(body.expectedQrUrl || "").trim();
     const expectedLockDigest = String(body.expectedLockDigest || "").trim();
     if (
       (expectedVpa && paymentState.vpa && expectedVpa !== paymentState.vpa) ||
+      (expectedQrUrl && paymentState.qrImageUrl && expectedQrUrl !== paymentState.qrImageUrl) ||
       (expectedLockDigest &&
         paymentState.lockDigest &&
         expectedLockDigest !== paymentState.lockDigest)
     ) {
       await triggerSuperAdminSecurityAlert(db, {
-        title: "TAMPER DETECTED: Checkout UPI mismatch",
+        title: "TAMPER DETECTED: Checkout UPI or QR mismatch",
         actor: email || "Checkout Client",
         source: `/api/checkout/orders (${getClientIp(request)})`,
-        reason: "Client checkout UPI/lock digest did not match sealed Super Admin config.",
+        reason: "Client checkout UPI VPA, QR image, or lock digest did not match sealed Super Admin config.",
         attemptedVpa: expectedVpa || null,
+        attemptedQrUrl: expectedQrUrl || null,
         lockedVpa: paymentState.vpa,
+        lockedQrUrl: paymentState.qrImageUrl,
         freezeCheckout: true,
       });
       return NextResponse.json(

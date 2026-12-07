@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { QrCode } from "@/components/ui/qr-code";
 import { DirectorCreate } from "@/components/admin/director-create";
 import { ErpFinancePanel } from "@/components/admin/erp-finance-panel";
+import { PayrollErpPanel } from "@/components/admin/payroll-erp-panel";
+import { ClickAnalyticsPanel } from "@/components/analytics/click-analytics-panel";
 import { SITE_BUILD_DATE, SITE_VERSION } from "@/lib/site-version";
 
 type Plan = { id: string; name: string; student_limit: number; monthly_paise: number };
@@ -37,6 +39,7 @@ type Data = {
     envPinned: boolean;
   };
   securityAlerts?: SecurityAlert[];
+  vault?: { configured: boolean; username: string; updatedAt: string | null };
 };
 
 const rupees = (p: number) =>
@@ -57,6 +60,9 @@ export function OwnerDashboard() {
   const [instVpa, setInstVpa] = React.useState("");
   const [instQrUrl, setInstQrUrl] = React.useState("");
   const [instNote, setInstNote] = React.useState("");
+  const [vaultUser, setVaultUser] = React.useState("");
+  const [vaultPass, setVaultPass] = React.useState("");
+  const [vaultMsg, setVaultMsg] = React.useState("");
 
   async function load() {
     try {
@@ -72,6 +78,9 @@ export function OwnerDashboard() {
         setInstVpa((prev) => prev || j.institutePayment.vpa || "");
         setInstQrUrl((prev) => prev || j.institutePayment.qrImageUrl || "");
         setInstNote((prev) => prev || j.institutePayment.paymentNote || "");
+      }
+      if (j.vault?.username) {
+        setVaultUser((prev) => prev || j.vault.username);
       }
       if (b.ok) {
         const bj = await b.json();
@@ -391,7 +400,53 @@ export function OwnerDashboard() {
           </section>
         </div>
 
+        <section className="rounded-2xl border border-indigo-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-black text-[#14256f]">Super Admin Vault Credentials (Supabase Scrypt)</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Stored hashed inside Supabase (service-role only, invisible to Admin/Director).{" "}
+                <b>Status: {data?.vault?.configured ? `Active (${data.vault.username})` : "Using Env Bootstrap"}</b>
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            <input
+              value={vaultUser}
+              onChange={(e) => setVaultUser(e.target.value)}
+              placeholder="Super Admin Username (min 3 chars)"
+              className="rounded-lg border p-2.5 text-sm"
+            />
+            <input
+              type="password"
+              value={vaultPass}
+              onChange={(e) => setVaultPass(e.target.value)}
+              placeholder="New Super Admin Password (min 8 chars)"
+              className="rounded-lg border p-2.5 text-sm"
+            />
+            <button
+              type="button"
+              disabled={busy || vaultUser.trim().length < 3 || vaultPass.length < 8}
+              onClick={async () => {
+                setVaultMsg("");
+                await save({ action: "update_owner_vault", username: vaultUser.trim(), password: vaultPass });
+                setVaultPass("");
+                setVaultMsg(`Saved Super Admin Vault credentials for "${vaultUser.trim()}" in Supabase.`);
+              }}
+              className="rounded-lg bg-[#14256f] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+            >
+              Save Super Admin Vault Login
+            </button>
+          </div>
+          {vaultMsg && <p className="mt-3 text-xs font-bold text-emerald-700">{vaultMsg}</p>}
+        </section>
+
         <DirectorCreate />
+        <section className="space-y-3">
+          <h2 className="text-xl font-black text-[#14256f]">Staff &amp; Casual Teacher Payroll ERP</h2>
+          <PayrollErpPanel />
+        </section>
+        <ClickAnalyticsPanel title="Platform-Wide Click Codes, Bestsellers & Visitor Interest" />
         <section className="space-y-3">
           <h2 className="text-xl font-black text-[#14256f]">Live ERP Finance, 2% Maintenance Fee &amp; Invoices</h2>
           <ErpFinancePanel />

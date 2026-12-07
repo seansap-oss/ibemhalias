@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasOwnerSession } from "@/lib/super-admin";
+import { getSuperAdminVault, hasOwnerSession, saveSuperAdminVault } from "@/lib/super-admin";
 import { createCmsServiceClient } from "@/lib/supabase/cms-server";
 import {
   getVerifiedInstitutePaymentSettings,
@@ -23,13 +23,14 @@ export async function GET() {
   if (!(await hasOwnerSession())) return deny();
   try {
     const db = createCmsServiceClient();
-    const [settings, plans, clients, invoices, institutePayment, securityAlerts] = await Promise.all([
+    const [settings, plans, clients, invoices, institutePayment, securityAlerts, vault] = await Promise.all([
       db.from("avit_platform_settings").select("fee_bps,fee_includes_gst,owner_upi_id,updated_at").eq("id", true).single(),
       db.from("avit_plans").select("id,name,student_limit,monthly_paise,active").order("monthly_paise"),
       db.from("avit_clients").select("id,name,contact_email,plan_id,status,created_at").order("created_at", { ascending: false }),
       db.from("avit_subscription_invoices").select("id,client_id,amount_paise,status,period_start,period_end").order("created_at", { ascending: false }).limit(100),
       getVerifiedInstitutePaymentSettings(db),
       listSuperAdminSecurityAlerts(db),
+      getSuperAdminVault(),
     ]);
     for (const result of [settings, plans, clients, invoices]) if (result.error) throw result.error;
     const s = settings.data;
@@ -47,6 +48,9 @@ export async function GET() {
         invoices: invoices.data,
         institutePayment,
         securityAlerts,
+        vault: vault
+          ? { configured: true, username: vault.username, updatedAt: vault.updatedAt }
+          : { configured: false, username: process.env.AVIT_OWNER_USERNAME || "", updatedAt: null },
       },
       { headers: { "Cache-Control": "no-store" } }
     );
@@ -60,6 +64,21 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const db = createCmsServiceClient();
+
+    if (body.action === "update_owner_vault") {
+      try {
+        const saved = await saveSuperAdminVault({
+          username: String(body.username || ""),
+          password: String(body.password || ""),
+        });
+        return NextResponse.json({ ok: true, username: saved.username }, { headers: { "Cache-Control": "no-store" } });
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "Unable to update Super Admin Vault." },
+          { status: 400 }
+        );
+      }
+    }
 
     if (body.action === "lock_institute_upi") {
       try {

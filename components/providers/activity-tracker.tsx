@@ -21,7 +21,7 @@ export function ActivityTracker() {
 
   React.useEffect(() => {
     if (
-      !/^\/(admin|teacher|director|owner|dashboard|student|courses|resources|current-affairs)/.test(
+      !/^\/(admin|teacher|director|dashboard|student|courses|resources|current-affairs)/.test(
         path
       ) ||
       /\/login/.test(path)

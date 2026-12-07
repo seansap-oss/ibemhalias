@@ -23,7 +23,10 @@ export async function resolveActorIdentity(): Promise<string> {
 
 export async function logAdminWork(action: string, target: string, details?: string) {
   try {
+    // Super Admin operates completely radar-free and never appears in admin-work-audit
+    if (await hasOwnerSession()) return;
     const actor = await resolveActorIdentity();
+    if (actor === "Super Admin" || actor.startsWith("owner:")) return;
     const db = createCmsServiceClient();
     await db.from("cms_content").insert({
       section_path: "admin-work-audit",

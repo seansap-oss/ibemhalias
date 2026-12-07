@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { canManageCourses } from "@/lib/course-admin";
 import { createCmsServiceClient } from "@/lib/supabase/cms-server";
 import { logAdminWork } from "@/lib/admin-audit";
+import { getVerifiedInstitutePaymentSettings } from "@/lib/commerce/upi-integrity";
 
 export const dynamic = "force-dynamic";
 const uuid = (value: unknown) => /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(String(value || ""));
@@ -92,6 +93,15 @@ export async function PATCH(request: NextRequest) {
     const { data: course, error: courseError } = await db.from("courses").select("id,title,description,price_inr").eq("id", body.id).maybeSingle();
     if (courseError || !course) return fail("Course not found", 404);
     if (body.published && (!course.title?.trim() || !course.description?.trim() || course.price_inr == null)) return fail("Add a title, description and price before publishing");
+    if (body.published && Number(course.price_inr) > 0) {
+      const paymentState = await getVerifiedInstitutePaymentSettings(db);
+      if (paymentState.status === "TAMPERED_FROZEN") {
+        return fail("Course publishing paused: Institute UPI & QR verification mismatch detected. Contact Super Admin.", 409);
+      }
+      if (!paymentState.checkoutAllowed || !paymentState.vpa) {
+        return fail("Lock and verify the Institute UPI ID & QR code before publishing a paid course.", 409);
+      }
+    }
     const { error } = await db.from("courses").update({ is_published: Boolean(body.published) }).eq("id", body.id);
     return error ? fail(error.message, 500) : NextResponse.json({ ok: true });
   }

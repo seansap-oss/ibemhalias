@@ -17,6 +17,13 @@ import {
   detectUpiTamperReason,
   verifyUpiSealSignature,
 } from "../lib/commerce/upi-seal.ts";
+import {
+  checkScryptPassword,
+  hashOwnerPassword,
+  issueOwnerToken,
+  validOwnerToken,
+} from "../lib/super-admin-crypto.ts";
+import { readFileSync } from "node:fs";
 
 test("tokenizeSafeInlineMarkdown neutralizes HTML/XSS payloads into plain text", () => {
   const payload = '**Polity** <img src=x onerror="alert(1)"> `Art 32` & *Ethics*';
@@ -141,4 +148,33 @@ test("UPI/QR integrity seal verifies Super Admin lock and detects tampering", ()
 
   // Forged signature
   assert.equal(verifyUpiSealSignature({ ...lock, vpa: "attacker@ybl" }, secret), false);
+});
+
+test("Super Admin Vault scrypt password hashing and HMAC session tokens verify securely", () => {
+  process.env.AVIT_OWNER_SESSION_SECRET = "unit-test-owner-secret-32-bytes-minimum";
+  const hash = hashOwnerPassword("StrongOwner#Pass2026");
+  assert.equal(checkScryptPassword("StrongOwner#Pass2026", hash), true);
+  assert.equal(checkScryptPassword("WrongPassword", hash), false);
+
+  const token = issueOwnerToken();
+  assert.equal(validOwnerToken(token), true);
+  const forged = `${token.slice(0, -1)}${token.endsWith("a") ? "b" : "a"}`;
+  assert.equal(validOwnerToken(forged), false);
+});
+
+test("Super Admin stealth / radar-free guards prevent traces in Director and activity logs", () => {
+  const ownerLoginSrc = readFileSync("app/api/owner/login/route.ts", "utf8");
+  const openAdminSrc = readFileSync("app/api/owner/open-admin/route.ts", "utf8");
+  const auditSrc = readFileSync("lib/admin-audit.ts", "utf8");
+  const sessionSrc = readFileSync("app/api/activity/session/route.ts", "utf8");
+  const directorReportSrc = readFileSync("app/api/director/report/route.ts", "utf8");
+  const trackSrc = readFileSync("app/api/analytics/track/route.ts", "utf8");
+
+  assert.equal(ownerLoginSrc.includes('.from("activity_sessions")'), false);
+  assert.equal(openAdminSrc.includes('.from("activity_sessions")'), false);
+  assert.ok(auditSrc.includes("hasOwnerSession()"));
+  assert.ok(sessionSrc.includes("hasOwnerSession()"));
+  assert.ok(directorReportSrc.includes('visibleRoles=owner?["student","instructor","admin","director","owner"]:["student","instructor","admin"]'));
+  assert.ok(directorReportSrc.includes('month_label!=="Super Admin"'));
+  assert.ok(trackSrc.includes("hasOwnerSession()"));
 });

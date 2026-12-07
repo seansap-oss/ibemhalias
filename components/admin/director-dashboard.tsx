@@ -4,6 +4,8 @@ import * as React from "react";
 import { AssetActivityReport } from "@/components/admin/asset-activity-report";
 import { DirectorAdminManager } from "@/components/admin/director-admin-manager";
 import { ErpFinancePanel } from "@/components/admin/erp-finance-panel";
+import { PayrollErpPanel } from "@/components/admin/payroll-erp-panel";
+import { ClickAnalyticsPanel } from "@/components/analytics/click-analytics-panel";
 import { PaymentTemplateEditor } from "@/components/admin/payment-template-editor";
 import { createClient } from "@/lib/supabase/client";
 
@@ -145,6 +147,8 @@ export function DirectorDashboard({ scope = "director" }: { scope?: "director" |
       </header>
       {sectionView === "erp" ? (
         <div className="space-y-6">
+          <PayrollErpPanel />
+          <ClickAnalyticsPanel />
           <ErpFinancePanel />
           <PaymentTemplateEditor />
         </div>
