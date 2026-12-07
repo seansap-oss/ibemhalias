@@ -36,7 +36,9 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SITE_CONTACT, SITE_WHATSAPP_HREF } from "@/lib/site-contact";
+import { SITE_BUILD_DATE, SITE_VERSION } from "@/lib/site-version";
 import { IbemhalLogo } from "@/components/brand/ibemhal-logo";
+import { FooterVersionBadge } from "@/components/landing/footer-version-badge";
 
 type ViewMode = "horizontal" | "vertical" | "floating";
 type NavItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }>; code?: string };
@@ -341,7 +343,7 @@ export function PremiumAdminShell({ children }: { children: React.ReactNode }) {
           />
 
           <div className="ml-auto hidden items-center gap-5 xl:flex">
-            <span className="text-[10px] font-black text-slate-400">Admin Finance & Fees · Version 5.9.0</span>
+            <span className="text-[10px] font-black text-slate-400">Admin Workspace · v{SITE_VERSION} ({SITE_BUILD_DATE})</span>
             <a href={`mailto:${SITE_CONTACT.helpdeskEmail}`} className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 hover:text-[#123f9a]">
               <Mail className="h-4 w-4" />
               {SITE_CONTACT.helpdeskEmail}
@@ -458,11 +460,19 @@ export function PremiumAdminShell({ children }: { children: React.ReactNode }) {
             {children}
           </main>
 
-          {!isChatRoute && (
-            <footer className="flex flex-col gap-1 border-t border-slate-200 bg-white px-5 py-4 text-center text-[10px] font-medium text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:text-left lg:px-7">
-              <span>© 2026 Ibemhal IAS. All rights reserved.</span>
-              <span>Created and designed by AviT-Solutions.</span>
+          {!isChatRoute ? (
+            <footer className="flex flex-col items-center gap-2 border-t border-slate-200 bg-white px-5 py-4 text-center text-[10px] font-medium text-slate-500 sm:flex-row sm:justify-between sm:text-left lg:px-7">
+              <div>
+                <span>© 2026 Ibemhal IAS. All rights reserved.</span>
+                <span className="mx-2 text-slate-300">·</span>
+                <span>Created and designed by AViT-Solutions.</span>
+              </div>
+              <FooterVersionBadge />
             </footer>
+          ) : (
+            <div className="border-t border-slate-200 bg-white px-3 py-1 text-center">
+              <FooterVersionBadge />
+            </div>
           )}
         </div>
       </div>
