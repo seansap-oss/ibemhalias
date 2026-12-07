@@ -314,6 +314,7 @@ export function PremiumAdminShell({ children }: { children: React.ReactNode }) {
   const activeHorizontal = bestActiveHref(pathname, horizontalNav);
   const verticalDesktop = viewMode === "vertical";
   const floatingDesktop = viewMode === "floating";
+  const isChatRoute = pathname === "/admin/community-chat";
 
   return (
     <div
@@ -321,12 +322,22 @@ export function PremiumAdminShell({ children }: { children: React.ReactNode }) {
       style={{ textRendering: "optimizeLegibility" }}
     >
       <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 shadow-[0_1px_8px_rgba(15,23,42,0.04)] backdrop-blur-xl">
-        <div className="mx-auto flex h-[64px] max-w-[1920px] items-center gap-3 px-3 sm:px-5 lg:px-6">
+        <div className={cn("mx-auto flex max-w-[1920px] items-center gap-2 sm:gap-3 px-2.5 sm:px-5 lg:px-6", isChatRoute ? "h-[50px] md:h-[64px]" : "h-[64px]")}>
+          {isChatRoute && (
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#123f9a] xl:hidden"
+              aria-label="Open admin navigation"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+          )}
           <IbemhalLogo
             href="/"
             priority
             ariaLabel="Ibemhal IAS website home"
-            imageClassName="h-[48px] w-auto sm:h-[54px]"
+            imageClassName={isChatRoute ? "h-[34px] w-auto md:h-[54px]" : "h-[48px] w-auto sm:h-[54px]"}
           />
 
           <div className="ml-auto hidden items-center gap-5 xl:flex">
@@ -416,7 +427,7 @@ export function PremiumAdminShell({ children }: { children: React.ReactNode }) {
         <div className="min-w-0 flex-1">
           <div
             className={`flex items-center justify-between gap-3 border-b border-slate-200/80 bg-[#fbfcfe] px-4 py-2.5 lg:px-7 ${
-              pathname === "/admin/community-chat" ? "xl:hidden" : ""
+              isChatRoute ? "hidden" : ""
             }`}
           >
             <div className="flex items-center gap-2 xl:hidden">
@@ -439,18 +450,20 @@ export function PremiumAdminShell({ children }: { children: React.ReactNode }) {
 
           <main
             className={
-              pathname === "/admin/community-chat"
-                ? "p-2 sm:p-3 lg:px-4 lg:py-3"
+              isChatRoute
+                ? "p-0 md:p-3 lg:px-4 lg:py-3"
                 : "min-h-[calc(100vh-154px)] p-4 sm:p-5 lg:p-7"
             }
           >
             {children}
           </main>
 
-          <footer className="flex flex-col gap-1 border-t border-slate-200 bg-white px-5 py-4 text-center text-[10px] font-medium text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:text-left lg:px-7">
-            <span>© 2026 Ibemhal IAS. All rights reserved.</span>
-            <span>Created and designed by AviT-Solutions.</span>
-          </footer>
+          {!isChatRoute && (
+            <footer className="flex flex-col gap-1 border-t border-slate-200 bg-white px-5 py-4 text-center text-[10px] font-medium text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:text-left lg:px-7">
+              <span>© 2026 Ibemhal IAS. All rights reserved.</span>
+              <span>Created and designed by AviT-Solutions.</span>
+            </footer>
+          )}
         </div>
       </div>
 

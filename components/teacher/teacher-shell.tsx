@@ -180,13 +180,13 @@ export function TeacherShell({
       ) : null}
 
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-40 flex h-16 items-center border-b border-slate-200 bg-white/95 px-4 backdrop-blur lg:px-6">
+        <header className={`sticky top-0 z-40 flex items-center border-b border-slate-200 bg-white/95 px-3 sm:px-4 backdrop-blur lg:px-6 ${pathname === "/teacher/community-chat" ? "h-[52px] md:h-16" : "h-16"}`}>
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="mr-3 grid h-10 w-10 place-items-center rounded-xl border border-slate-200 lg:hidden"
+            className="mr-3 grid h-9 w-9 place-items-center rounded-xl border border-slate-200 lg:hidden"
           >
-            <Menu className="h-5 w-5" />
+            <Menu className="h-4 w-4" />
           </button>
 
           <div>
@@ -207,7 +207,7 @@ export function TeacherShell({
           ) : null}
         </header>
 
-        <main className="mx-auto max-w-[1500px] p-4 sm:p-6">{children}</main>
+        <main className={pathname === "/teacher/community-chat" ? "mx-auto max-w-[1500px] p-0 md:p-6" : "mx-auto max-w-[1500px] p-4 sm:p-6"}>{children}</main>
       </div>
     </div>
   );

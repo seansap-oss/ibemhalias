@@ -16,6 +16,7 @@ import {
   Headphones,
   Home,
   Italic,
+  Menu,
   MessageSquare,
   Mic,
   MicOff,
@@ -276,6 +277,9 @@ export function CommunityChat({
   const [navSection, setNavSection] = React.useState<NavSection>("home");
   const [rightPane, setRightPane] = React.useState<RightPane>("none");
   const [activeThreadMsgId, setActiveThreadMsgId] = React.useState<string | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = React.useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = React.useState(false);
+  const feedEndRef = React.useRef<HTMLDivElement | null>(null);
 
   const [users, setUsers] = React.useState<LmsChatUser[]>(SEED_USERS);
   const [channels, setChannels] = React.useState<LmsChatChannel[]>(SEED_CHANNELS);
@@ -534,8 +538,13 @@ export function CommunityChat({
   function openChannel(id: string) {
     setActiveChannelId(id);
     setNavSection("home");
+    setMobileDrawerOpen(false);
     setChannels((prev) => prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)));
   }
+
+  React.useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [visibleMessages.length, activeChannelId, navSection]);
 
   async function handleSendMessage(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -850,21 +859,201 @@ export function CommunityChat({
 
   return (
     <div
-      className={`rounded-2xl border overflow-hidden shadow-xl flex flex-col ${shellBg} ${
-        heightClass || (compact ? "h-[520px]" : "h-[calc(100dvh-136px)] min-h-[460px]")
+      className={`rounded-none md:rounded-2xl border-y md:border overflow-hidden shadow-xl flex flex-col ${shellBg} ${
+        heightClass || (compact ? "h-[520px]" : "h-[calc(100dvh-56px)] md:h-[calc(100dvh-136px)] min-h-[460px]")
       }`}
     >
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl border border-indigo-500/40 text-xs font-bold flex items-center gap-2">
+        <div className="fixed bottom-5 right-5 z-[140] bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl border border-indigo-500/40 text-xs font-bold flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           <span>{toast}</span>
         </div>
       )}
 
-      {/* 4-Column Workspace Body */}
+      {/* Mobile Slide-Out Drawer (Groups, Topics, DMs, Activity, Files, Huddle) */}
+      {mobileDrawerOpen && (
+        <div className="lg:hidden fixed inset-0 z-[130] flex">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+          <div
+            className={`relative z-10 w-[84vw] max-w-[320px] h-full flex flex-col border-r shadow-2xl overflow-hidden ${sidebarBg}`}
+          >
+            <div className={`px-4 py-3 border-b flex items-center justify-between ${railBg} text-white`}>
+              <div>
+                <div className="text-sm font-black tracking-tight">Ibemhal Community</div>
+                <div className="text-[10px] text-slate-300">Topics, DMs &amp; Study Rooms</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+                aria-label="Close chat menu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Mobile Quick Section Tabs */}
+            <div className="grid grid-cols-5 gap-1 p-2 border-b border-slate-700/30">
+              {[
+                { id: "home", label: "Topics", icon: Home },
+                { id: "dms", label: "DMs", icon: MessageSquare },
+                { id: "activity", label: "Alerts", icon: Bell },
+                { id: "later", label: "Saved", icon: Bookmark },
+                { id: "files", label: "Files", icon: FolderOpen },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = navSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setNavSection(item.id as NavSection);
+                      if (item.id !== "home") setMobileDrawerOpen(false);
+                    }}
+                    className={`py-2 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                      active
+                        ? "bg-indigo-600 text-white"
+                        : dark
+                          ? "text-slate-300 hover:bg-white/5"
+                          : "text-slate-600 hover:bg-slate-200/70"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-5">
+              <div>
+                <div className="flex items-center justify-between px-2 mb-1.5">
+                  <span className={`text-[10px] font-extrabold uppercase tracking-wider ${dark ? "text-slate-400" : "text-slate-500"}`}>
+                    Topics &amp; Subjects
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      setShowNewTopicModal(true);
+                    }}
+                    className="p-1 rounded hover:bg-indigo-500/20 text-indigo-400"
+                    title="Create new topic / subject"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="space-y-1">
+                  {topicChannels.map((ch) => {
+                    const active = ch.id === activeChannel?.id && navSection === "home";
+                    return (
+                      <div
+                        key={ch.id}
+                        className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                          active
+                            ? "bg-indigo-600 text-white"
+                            : dark
+                              ? "text-slate-200 hover:bg-white/5"
+                              : "text-slate-700 hover:bg-slate-200/70"
+                        }`}
+                        onClick={() => openChannel(ch.id)}
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <Hash className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                          <span className="truncate">{ch.name}</span>
+                        </span>
+                        {ch.unreadCount > 0 && !active && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                            {ch.unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="px-2 mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  Direct Messages
+                </div>
+                <div className="space-y-1">
+                  {myDms.map((dm) => {
+                    const active = dm.id === activeChannel?.id && navSection === "home";
+                    return (
+                      <button
+                        key={dm.id}
+                        type="button"
+                        onClick={() => openChannel(dm.id)}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold ${
+                          active
+                            ? "bg-indigo-600 text-white"
+                            : dark
+                              ? "text-slate-200 hover:bg-white/5"
+                              : "text-slate-700 hover:bg-slate-200/70"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                          <span className="truncate">{dm.name}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-3 pt-2 border-t border-slate-700/30 space-y-1">
+                  <div className="px-2 text-[10px] font-bold text-slate-500">Message Student / Teacher:</div>
+                  {users
+                    .filter((u) => u.id !== currentUser.id)
+                    .slice(0, 6)
+                    .map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => handleStartDm(u)}
+                        className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs ${
+                          dark ? "text-slate-300 hover:bg-white/5" : "text-slate-700 hover:bg-slate-200/70"
+                        }`}
+                      >
+                        <span className="truncate">+ {u.nickname}</span>
+                        <span className="text-[9px] uppercase opacity-70">{u.role === "instructor" ? "Teacher" : u.role}</span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3 border-t border-slate-700/40 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                onClick={() => {
+                  setHuddleActive((v) => !v);
+                  setMobileDrawerOpen(false);
+                }}
+                className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 ${
+                  huddleActive
+                    ? "bg-emerald-600 text-white"
+                    : dark
+                      ? "bg-white/10 text-slate-200"
+                      : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                }`}
+              >
+                <Headphones className="w-4 h-4" />
+                <span>{huddleActive ? "Huddle Live · Leave" : "Start Study Huddle"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4-Column Workspace Body (Desktop) / Full-Width PWA Chat (Mobile) */}
       <div className="flex-1 flex min-h-0">
-        {/* 1. Workspace Icon Rail */}
-        <div className={`w-14 shrink-0 border-r py-3 flex flex-col items-center gap-2 ${railBg}`}>
+        {/* 1. Workspace Icon Rail (Desktop only) */}
+        <div className={`hidden lg:flex w-14 shrink-0 border-r py-3 flex-col items-center gap-2 ${railBg}`}>
           {[
             { id: "home", label: "Home", icon: Home },
             { id: "dms", label: "DMs", icon: MessageSquare },
@@ -893,8 +1082,8 @@ export function CommunityChat({
           })}
         </div>
 
-        {/* 2. Channels & DMs Sidebar */}
-        <div className={`w-56 sm:w-64 shrink-0 border-r flex flex-col justify-between overflow-y-auto ${sidebarBg}`}>
+        {/* 2. Channels & DMs Sidebar (Desktop only) */}
+        <div className={`hidden lg:flex w-60 xl:w-64 shrink-0 border-r flex-col justify-between overflow-y-auto ${sidebarBg}`}>
           <div className="p-3 space-y-5">
             {/* Topics / Subjects */}
             <div>
@@ -1030,33 +1219,45 @@ export function CommunityChat({
 
         {/* 3. Main Feed */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          {/* Single Compact Channel Header + Search + Controls */}
+          {/* Single Compact Channel Header + Burger Menu (Mobile) + Search + Controls */}
           <div
-            className={`px-3.5 py-2 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+            className={`px-2.5 sm:px-3.5 py-2 border-b flex items-center justify-between gap-2 shrink-0 ${
               dark ? "border-slate-800 bg-[#10131c]" : "border-slate-200 bg-white"
             }`}
           >
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className={`font-extrabold text-sm ${dark ? "text-white" : "text-slate-950"}`}>
-                  {navSection === "later"
-                    ? "🔖 Saved Messages"
-                    : navSection === "files"
-                      ? "📁 Shared Study Files"
-                      : navSection === "activity"
-                        ? "🔔 Mentions & Pinned Activity"
-                        : navSection === "dms"
-                          ? "💬 Direct Messages"
-                          : activeChannel.kind === "topic"
-                            ? `# ${activeChannel.name}`
-                            : activeChannel.name}
-                </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                className={`lg:hidden p-2 rounded-xl border shrink-0 ${
+                  dark ? "border-slate-700 bg-white/5 text-white" : "border-slate-200 bg-slate-50 text-slate-800"
+                }`}
+                aria-label="Open topics and DMs menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className={`font-extrabold text-sm truncate ${dark ? "text-white" : "text-slate-950"}`}>
+                    {navSection === "later"
+                      ? "🔖 Saved Messages"
+                      : navSection === "files"
+                        ? "📁 Shared Files"
+                        : navSection === "activity"
+                          ? "🔔 Activity"
+                          : navSection === "dms"
+                            ? "💬 Direct Messages"
+                            : activeChannel.kind === "topic"
+                              ? `# ${activeChannel.name}`
+                              : activeChannel.name}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400 truncate max-w-[170px] sm:max-w-xs">{activeChannel.topic}</div>
               </div>
-              <div className="text-[11px] text-slate-400 truncate">{activeChannel.topic}</div>
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <div className="relative w-36 sm:w-48">
+            <div className="flex items-center gap-1 shrink-0">
+              <div className="relative hidden sm:block sm:w-44">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
                 <input
                   value={searchQuery}
@@ -1072,6 +1273,16 @@ export function CommunityChat({
                   }`}
                 />
               </div>
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen((v) => !v)}
+                className={`sm:hidden p-1.5 rounded-lg border text-xs ${
+                  dark ? "border-slate-700 text-slate-300" : "border-slate-200 text-slate-600"
+                }`}
+                title="Search messages"
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() =>
@@ -1135,6 +1346,25 @@ export function CommunityChat({
               </button>
             </div>
           </div>
+
+          {mobileSearchOpen && (
+            <div className={`sm:hidden px-3 py-2 border-b flex items-center gap-2 ${dark ? "border-slate-800 bg-[#10131c]" : "border-slate-200 bg-slate-50"}`}>
+              <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <input
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (e.target.value.trim()) setRightPane("search");
+                }}
+                placeholder="Search messages in this chat..."
+                autoFocus
+                className={`flex-1 bg-transparent text-xs focus:outline-none ${dark ? "text-white placeholder:text-slate-400" : "text-slate-900 placeholder:text-slate-400"}`}
+              />
+              <button type="button" onClick={() => setMobileSearchOpen(false)} className="p-1 text-slate-400">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {huddleActive && (
             <div className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold flex items-center justify-between">
@@ -1233,12 +1463,13 @@ export function CommunityChat({
                   />
                 ))
               )}
+              <div ref={feedEndRef} />
             </div>
           )}
 
-          {/* Rich Slack Composer */}
+          {/* Rich Mobile-First WhatsApp/Slack Composer */}
           {navSection !== "dms" && (
-            <form onSubmit={handleSendMessage} className="p-3 relative">
+            <form onSubmit={handleSendMessage} className="p-2 sm:p-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] relative">
               {/* @Mention Autocomplete */}
               {mentionSuggestions.length > 0 && (
                 <div
@@ -1322,8 +1553,8 @@ export function CommunityChat({
                 </div>
 
                 {showEmojiComposer && (
-                  <div className="px-3 py-1.5 flex gap-2 border-b border-slate-700/30">
-                    {["👍", "✋", "✅", "❤️", "🔥", "🎯", "👏", "📚"].map((em) => (
+                  <div className="px-3 py-1.5 flex flex-wrap gap-2 border-b border-slate-700/30">
+                    {["👍", "❤️", "😂", "🔥", "✅", "👏", "🎯", "📚", "🙏", "💡", "✋", "⭐", "🎉", "🤔"].map((em) => (
                       <button
                         key={em}
                         type="button"
@@ -1331,7 +1562,7 @@ export function CommunityChat({
                           setDraft((d) => d + em);
                           setShowEmojiComposer(false);
                         }}
-                        className="text-sm hover:scale-125 transition-transform"
+                        className="text-base hover:scale-125 transition-transform"
                       >
                         {em}
                       </button>
@@ -1407,10 +1638,10 @@ export function CommunityChat({
           )}
         </div>
 
-        {/* 4. Right Split Drawer (Thread / Canvas / Members & Nickname Moderation / Search) */}
+        {/* 4. Right Split Drawer (Full-screen overlay on mobile, split pane on desktop) */}
         {rightPane !== "none" && (
           <div
-            className={`w-72 sm:w-80 shrink-0 border-l flex flex-col ${
+            className={`fixed inset-0 z-[130] lg:static lg:z-auto lg:w-80 shrink-0 lg:border-l flex flex-col ${
               dark ? "bg-[#111520] border-slate-800" : "bg-slate-50 border-slate-200"
             }`}
           >

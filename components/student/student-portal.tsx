@@ -398,7 +398,7 @@ export function StudentPortal() {
       {!visibleMaterials.length ? <Empty text="No study materials match this filter." /> : null}
     </Section>
   ) : view === "group-chat" ? (
-    <CommunityChat heightClass="h-[calc(100dvh-120px)] min-h-[460px]" />
+    <CommunityChat heightClass="h-[calc(100dvh-54px)] md:h-[calc(100dvh-120px)] min-h-[460px]" />
   ) : view === "assignments" ? (
     <Section title="Assignments" subtitle="Your assigned learning plan follows the courses, live classes and materials approved by the admin."><div className="grid gap-4 md:grid-cols-3"><MiniSummary label="Assigned Courses" value={data.courses.length} /><MiniSummary label="Assigned Live Classes" value={data.liveClasses.length} /><MiniSummary label="Available Study Materials" value={data.stats.studyMaterials} /></div><div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5"><div className="text-sm font-black text-slate-950">Current learning plan</div><div className="mt-4 space-y-2">{data.courses.map((c) => <div key={c.id} className="flex items-center gap-3 rounded-xl bg-slate-50 p-3"><CheckCircle2 className="h-4 w-4 text-green-600" /><span className="text-sm font-bold text-slate-700">{c.title}</span></div>)}</div>{!data.courses.length ? <Empty text="No course assignment yet." /> : null}</div></Section>
   ) : view === "progress" ? (
@@ -418,13 +418,13 @@ export function StudentPortal() {
   return (
     <div className="min-h-screen bg-[#faf8f4] text-slate-950 antialiased">
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-[#faf8f4]/95 backdrop-blur-xl">
-        <div className="flex min-h-[86px] items-center justify-between gap-4 px-4 lg:px-6">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setMobileMenu(true)} className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-700 lg:hidden" aria-label="Open student menu"><Menu className="h-5 w-5" /></button>
+        <div className={`flex items-center justify-between gap-4 px-3 sm:px-4 lg:px-6 ${view === "group-chat" ? "min-h-[52px] md:min-h-[86px]" : "min-h-[86px]"}`}>
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <button onClick={() => setMobileMenu(true)} className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 text-slate-700 lg:hidden" aria-label="Open student menu"><Menu className="h-4 w-4" /></button>
             <IbemhalLogo
               href="/"
               priority
-              imageClassName="h-[58px] w-auto sm:h-[64px]"
+              imageClassName={view === "group-chat" ? "h-[36px] w-auto md:h-[64px]" : "h-[58px] w-auto sm:h-[64px]"}
             />
           </div>
           <div className="flex items-center gap-3">
@@ -466,7 +466,7 @@ export function StudentPortal() {
 
       <div className="flex min-h-[calc(100vh-86px)]">
         <div className="hidden shrink-0 lg:block"><Sidebar view={view} /></div>
-        <main className="min-w-0 flex-1 p-4 sm:p-6 xl:p-7">{content}</main>
+        <main className={view === "group-chat" ? "min-w-0 flex-1 p-0 md:p-6 xl:p-7" : "min-w-0 flex-1 p-4 sm:p-6 xl:p-7"}>{content}</main>
       </div>
 
       {mobileMenu ? <div className="fixed inset-0 z-[80] lg:hidden"><button className="absolute inset-0 bg-slate-950/45" onClick={() => setMobileMenu(false)} aria-label="Close menu overlay" /><div className="absolute inset-y-0 left-0"><div className="absolute right-2 top-2 z-10"><button onClick={() => setMobileMenu(false)} className="grid h-9 w-9 place-items-center rounded-full bg-slate-100"><X className="h-4 w-4" /></button></div><Sidebar view={view} mobile onNavigate={() => setMobileMenu(false)} /></div></div> : null}

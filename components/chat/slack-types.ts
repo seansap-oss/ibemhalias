@@ -9,6 +9,7 @@ export interface LmsChatUser {
   role: ChatRole;
   color: string;
   presence: "active" | "away" | "dnd";
+  code?: string; // Student ID / Staff code
 }
 
 export interface LmsChatChannel {
@@ -57,6 +58,7 @@ export interface LmsChatMessage {
   authorRealName: string;
   authorRole: ChatRole;
   authorColor: string;
+  authorCode?: string;
   text: string;
   timestamp: number;
   timeLabel: string;
