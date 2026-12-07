@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const STAFF_CONFIG_SECTION = "erp-staff-payroll-config";
 const PAYROLL_RUN_SECTION = "erp-payroll-runs";
 
-export type PayModel = "monthly" | "hourly" | "per_lecture" | "daily";
+export type PayModel = "monthly" | "hourly" | "per_lecture" | "daily" | "per_task";
 export type StaffType = "full_time" | "casual" | "part_time" | "admin_staff";
 
 export interface StaffPayrollRecord {
@@ -24,6 +24,8 @@ export interface StaffPayrollRecord {
   rateInr: number;
   tdsPercent: number;
   upiId: string;
+  annualPaidLeaveQuota: number;
+  paidLeaveUsed: number;
   autoSignInHours: number;
   autoClassesCount: number;
   autoSignInDays: number;
@@ -163,6 +165,8 @@ export async function GET(request: NextRequest) {
       rateInr?: number;
       tdsPercent?: number;
       upiId?: string;
+      annualPaidLeaveQuota?: number;
+      paidLeaveUsed?: number;
       isCustomOnly?: boolean;
     }
   >();
@@ -181,6 +185,8 @@ export async function GET(request: NextRequest) {
       rateInr: Number(meta.rateInr ?? 0),
       tdsPercent: Number(meta.tdsPercent ?? 10),
       upiId: String(meta.upiId || ""),
+      annualPaidLeaveQuota: Number(meta.annualPaidLeaveQuota ?? 18),
+      paidLeaveUsed: Number(meta.paidLeaveUsed ?? 0),
       isCustomOnly: Boolean(meta.isCustomOnly),
     });
   }
@@ -213,6 +219,8 @@ export async function GET(request: NextRequest) {
       rateInr: cfg?.rateInr ?? (defaultPayModel === "hourly" ? 1000 : 25000),
       tdsPercent: cfg?.tdsPercent ?? (p.role === "instructor" ? 10 : 0),
       upiId: cfg?.upiId || "",
+      annualPaidLeaveQuota: cfg?.annualPaidLeaveQuota ?? (p.role === "instructor" ? 0 : 18),
+      paidLeaveUsed: cfg?.paidLeaveUsed ?? 0,
       autoSignInHours: Number(((agg?.seconds || 0) / 3600).toFixed(2)),
       autoClassesCount: classesByTeacher.get(pid) || 0,
       autoSignInDays: agg?.days.size || 0,
@@ -235,6 +243,8 @@ export async function GET(request: NextRequest) {
       rateInr: cfg.rateInr ?? 1000,
       tdsPercent: cfg.tdsPercent ?? 10,
       upiId: cfg.upiId || "",
+      annualPaidLeaveQuota: cfg.annualPaidLeaveQuota ?? 0,
+      paidLeaveUsed: cfg.paidLeaveUsed ?? 0,
       autoSignInHours: Number(((byName?.seconds || 0) / 3600).toFixed(2)),
       autoClassesCount: 0,
       autoSignInDays: byName?.days.size || 0,
@@ -256,6 +266,11 @@ export async function GET(request: NextRequest) {
       rateInr: Number(meta.rateInr || 0),
       approvedUnits: Number(meta.approvedUnits || 0),
       grossInr: Number(meta.grossInr || 0),
+      lopDeductionInr: Number(meta.lopDeductionInr || 0),
+      paidLeaveDays: Number(meta.paidLeaveDays || 0),
+      unpaidAbsentDays: Number(meta.unpaidAbsentDays || 0),
+      workingDaysInMonth: Number(meta.workingDaysInMonth || 26),
+      taskNote: String(meta.taskNote || ""),
       tdsInr: Number(meta.tdsInr || 0),
       bonusInr: Number(meta.bonusInr || 0),
       netInr: Number(meta.netInr || Number(row.sort_order || 0) / 100),
@@ -300,6 +315,8 @@ export async function POST(request: NextRequest) {
       rateInr: Math.max(0, Number(body.rateInr || 0)),
       tdsPercent: Math.max(0, Math.min(30, Number(body.tdsPercent || 0))),
       upiId: String(body.upiId || "").trim(),
+      annualPaidLeaveQuota: Math.max(0, Number(body.annualPaidLeaveQuota ?? 18)),
+      paidLeaveUsed: Math.max(0, Number(body.paidLeaveUsed ?? 0)),
       isCustomOnly: Boolean(body.isCustomOnly),
     };
 
@@ -365,6 +382,11 @@ export async function POST(request: NextRequest) {
       rateInr: Number(body.rateInr || 0),
       approvedUnits: Number(body.approvedUnits || 0),
       grossInr: Number(body.grossInr || netInr),
+      lopDeductionInr: Number(body.lopDeductionInr || 0),
+      paidLeaveDays: Number(body.paidLeaveDays || 0),
+      unpaidAbsentDays: Number(body.unpaidAbsentDays || 0),
+      workingDaysInMonth: Number(body.workingDaysInMonth || 26),
+      taskNote: String(body.taskNote || "").trim(),
       tdsInr: Number(body.tdsInr || 0),
       bonusInr: Number(body.bonusInr || 0),
       netInr,

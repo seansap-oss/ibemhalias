@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Calendar, CheckCircle2, Clock, Printer, Plus, RefreshCw, Users, Wallet } from "lucide-react";
 
-type PayModel = "monthly" | "hourly" | "per_lecture" | "daily";
+type PayModel = "monthly" | "hourly" | "per_lecture" | "daily" | "per_task";
 type StaffType = "full_time" | "casual" | "part_time" | "admin_staff";
 
 interface StaffRow {
@@ -18,6 +18,8 @@ interface StaffRow {
   rateInr: number;
   tdsPercent: number;
   upiId: string;
+  annualPaidLeaveQuota: number;
+  paidLeaveUsed: number;
   autoSignInHours: number;
   autoClassesCount: number;
   autoSignInDays: number;
@@ -36,6 +38,11 @@ interface PayrollRun {
   rateInr: number;
   approvedUnits: number;
   grossInr: number;
+  lopDeductionInr?: number;
+  paidLeaveDays?: number;
+  unpaidAbsentDays?: number;
+  workingDaysInMonth?: number;
+  taskNote?: string;
   tdsInr: number;
   bonusInr: number;
   netInr: number;
@@ -63,6 +70,10 @@ export function PayrollErpPanel() {
 
   // Editable draft overrides per staff row
   const [unitsDraft, setUnitsDraft] = React.useState<Record<string, string>>({});
+  const [workingDaysDraft, setWorkingDaysDraft] = React.useState<Record<string, string>>({});
+  const [paidLeaveDraft, setPaidLeaveDraft] = React.useState<Record<string, string>>({});
+  const [unpaidAbsentDraft, setUnpaidAbsentDraft] = React.useState<Record<string, string>>({});
+  const [taskNoteDraft, setTaskNoteDraft] = React.useState<Record<string, string>>({});
   const [bonusDraft, setBonusDraft] = React.useState<Record<string, string>>({});
   const [utrDraft, setUtrDraft] = React.useState<Record<string, string>>({});
   const [modeDraft, setModeDraft] = React.useState<Record<string, "upi" | "bank" | "cash">>({});
@@ -101,13 +112,17 @@ export function PayrollErpPanel() {
       setRuns(j.runs || []);
 
       const nextUnits: Record<string, string> = {};
+      const nextWorkingDays: Record<string, string> = {};
       for (const s of loadedStaff) {
         if (s.payModel === "hourly") nextUnits[s.id] = String(s.autoSignInHours || 0);
         else if (s.payModel === "per_lecture") nextUnits[s.id] = String(s.autoClassesCount || 0);
         else if (s.payModel === "daily") nextUnits[s.id] = String(s.autoSignInDays || 1);
+        else if (s.payModel === "per_task") nextUnits[s.id] = "1";
         else nextUnits[s.id] = "1";
+        nextWorkingDays[s.id] = "26";
       }
       setUnitsDraft(nextUnits);
+      setWorkingDaysDraft((prev) => ({ ...nextWorkingDays, ...prev }));
     } catch (e: any) {
       setErr(e?.message || "Unable to load payroll data");
     } finally {
@@ -122,10 +137,21 @@ export function PayrollErpPanel() {
   function calcRow(s: StaffRow) {
     const units = Math.max(0, Number(unitsDraft[s.id] ?? 0));
     const bonus = Math.max(0, Number(bonusDraft[s.id] ?? 0));
-    const gross = Number((units * s.rateInr + bonus).toFixed(2));
+    const workingDays = Math.max(1, Number(workingDaysDraft[s.id] ?? 26));
+    const paidLeaveDays = Math.max(0, Number(paidLeaveDraft[s.id] ?? 0));
+    const unpaidAbsentDays = Math.max(0, Number(unpaidAbsentDraft[s.id] ?? 0));
+    const taskNote = taskNoteDraft[s.id] || "";
+
+    const rawBase = units * s.rateInr;
+    const lopDeduction =
+      s.payModel === "monthly" && unpaidAbsentDays > 0
+        ? Number(((s.rateInr / workingDays) * unpaidAbsentDays).toFixed(2))
+        : 0;
+
+    const gross = Math.max(0, Number((rawBase - lopDeduction + bonus).toFixed(2)));
     const tds = Number(((gross * s.tdsPercent) / 100).toFixed(2));
     const net = Math.max(0, Number((gross - tds).toFixed(2)));
-    return { units, bonus, gross, tds, net };
+    return { units, bonus, workingDays, paidLeaveDays, unpaidAbsentDays, lopDeduction, taskNote, gross, tds, net };
   }
 
   async function handleAddStaff(e: React.FormEvent) {
@@ -187,6 +213,8 @@ export function PayrollErpPanel() {
           rateInr: editingStaff.rateInr,
           tdsPercent: editingStaff.tdsPercent,
           upiId: editingStaff.upiId,
+          annualPaidLeaveQuota: editingStaff.annualPaidLeaveQuota,
+          paidLeaveUsed: editingStaff.paidLeaveUsed,
           isCustomOnly: editingStaff.profileId === null,
         }),
       });
@@ -228,6 +256,11 @@ export function PayrollErpPanel() {
           rateInr: s.rateInr,
           approvedUnits: calc.units,
           grossInr: calc.gross,
+          lopDeductionInr: calc.lopDeduction,
+          paidLeaveDays: calc.paidLeaveDays,
+          unpaidAbsentDays: calc.unpaidAbsentDays,
+          workingDaysInMonth: calc.workingDays,
+          taskNote: calc.taskNote,
           tdsInr: calc.tds,
           bonusInr: calc.bonus,
           netInr: calc.net,
@@ -412,6 +445,7 @@ export function PayrollErpPanel() {
             >
               <option value="hourly">Hourly Rate (₹/hr)</option>
               <option value="per_lecture">Per Lecture (₹/class)</option>
+              <option value="per_task">Per Task / Deliverable (₹/task)</option>
               <option value="daily">Daily Stipend (₹/day)</option>
               <option value="monthly">Monthly Fixed (₹/month)</option>
             </select>
@@ -484,10 +518,15 @@ export function PayrollErpPanel() {
                       <div className="font-bold text-slate-900">
                         {inr(s.rateInr)}
                         <span className="text-slate-400 font-normal">
-                          /{s.payModel === "hourly" ? "hr" : s.payModel === "per_lecture" ? "class" : s.payModel === "daily" ? "day" : "mo"}
+                          /{s.payModel === "hourly" ? "hr" : s.payModel === "per_lecture" ? "class" : s.payModel === "per_task" ? "task" : s.payModel === "daily" ? "day" : "mo"}
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-500">TDS: {s.tdsPercent}%</div>
+                      <div className="text-[10px] text-slate-500">
+                        TDS: {s.tdsPercent}%
+                        {s.payModel === "monthly" && (
+                          <span> · CL/SL Left: {Math.max(0, s.annualPaidLeaveQuota - s.paidLeaveUsed)}/{s.annualPaidLeaveQuota}d</span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={() => setEditingStaff({ ...s })}
@@ -509,14 +548,62 @@ export function PayrollErpPanel() {
                     </td>
 
                     <td className="py-3 pr-3">
-                      <input
-                        type="number"
-                        step="0.25"
-                        min="0"
-                        value={unitsDraft[s.id] ?? "0"}
-                        onChange={(e) => setUnitsDraft((prev) => ({ ...prev, [s.id]: e.target.value }))}
-                        className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-bold text-slate-900"
-                      />
+                      <div className="flex flex-col gap-1">
+                        <input
+                          type="number"
+                          step="0.25"
+                          min="0"
+                          title={s.payModel === "monthly" ? "Months (e.g. 1)" : "Approved Units"}
+                          value={unitsDraft[s.id] ?? "0"}
+                          onChange={(e) => setUnitsDraft((prev) => ({ ...prev, [s.id]: e.target.value }))}
+                          className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold text-slate-900"
+                        />
+                        {s.payModel === "monthly" && (
+                          <div className="grid grid-cols-3 gap-1 text-[10px]">
+                            <label title="Working Days in Month">
+                              <span className="block text-slate-400">Days</span>
+                              <input
+                                type="number"
+                                min="1"
+                                max="31"
+                                value={workingDaysDraft[s.id] ?? "26"}
+                                onChange={(e) => setWorkingDaysDraft((p) => ({ ...p, [s.id]: e.target.value }))}
+                                className="w-12 rounded border px-1 py-0.5"
+                              />
+                            </label>
+                            <label title="Paid Leave / CL / SL / Holiday (No deduction)">
+                              <span className="block text-emerald-700">Paid L</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                value={paidLeaveDraft[s.id] ?? "0"}
+                                onChange={(e) => setPaidLeaveDraft((p) => ({ ...p, [s.id]: e.target.value }))}
+                                className="w-12 rounded border border-emerald-300 px-1 py-0.5"
+                              />
+                            </label>
+                            <label title="Unpaid Absent Days (Loss of Pay deduction)">
+                              <span className="block text-rose-600">LOP</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                value={unpaidAbsentDraft[s.id] ?? "0"}
+                                onChange={(e) => setUnpaidAbsentDraft((p) => ({ ...p, [s.id]: e.target.value }))}
+                                className="w-12 rounded border border-rose-300 px-1 py-0.5"
+                              />
+                            </label>
+                          </div>
+                        )}
+                        {s.payModel === "per_task" && (
+                          <input
+                            placeholder="Task note (e.g. 50 Mains copies)"
+                            value={taskNoteDraft[s.id] || ""}
+                            onChange={(e) => setTaskNoteDraft((p) => ({ ...p, [s.id]: e.target.value }))}
+                            className="w-36 rounded border px-2 py-0.5 text-[10px]"
+                          />
+                        )}
+                      </div>
                     </td>
 
                     <td className="py-3 pr-3">
@@ -533,6 +620,11 @@ export function PayrollErpPanel() {
                       <div className="text-[11px] text-slate-500">
                         Gross: {inr(calc.gross)} · TDS: -{inr(calc.tds)}
                       </div>
+                      {calc.lopDeduction > 0 && (
+                        <div className="text-[10px] font-bold text-rose-600">
+                          LOP ({calc.unpaidAbsentDays}d): -{inr(calc.lopDeduction)}
+                        </div>
+                      )}
                       <div className="text-sm font-black text-emerald-700">Net: {inr(calc.net)}</div>
                     </td>
 
@@ -685,6 +777,7 @@ export function PayrollErpPanel() {
                 >
                   <option value="hourly">Hourly (₹/hr)</option>
                   <option value="per_lecture">Per Lecture</option>
+                  <option value="per_task">Per Task (₹/task)</option>
                   <option value="daily">Daily Stipend</option>
                   <option value="monthly">Monthly Fixed</option>
                 </select>
@@ -707,6 +800,28 @@ export function PayrollErpPanel() {
                   max="30"
                   value={editingStaff.tdsPercent}
                   onChange={(e) => setEditingStaff({ ...editingStaff, tdsPercent: Number(e.target.value || 0) })}
+                  className="mt-1 w-full rounded-lg border p-2"
+                />
+              </label>
+              <label className="block">
+                <span className="font-bold text-slate-600">Annual Paid Leave Quota (CL+SL)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="60"
+                  value={editingStaff.annualPaidLeaveQuota}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, annualPaidLeaveQuota: Number(e.target.value || 0) })}
+                  className="mt-1 w-full rounded-lg border p-2"
+                />
+              </label>
+              <label className="block">
+                <span className="font-bold text-slate-600">Paid Leave Used This Year</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={editingStaff.paidLeaveUsed}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, paidLeaveUsed: Number(e.target.value || 0) })}
                   className="mt-1 w-full rounded-lg border p-2"
                 />
               </label>
@@ -758,7 +873,16 @@ export function PayrollErpPanel() {
             </div>
             <div className="mt-4 space-y-2 text-sm">
               <div className="flex justify-between"><span>Pay Model &amp; Approved Units:</span><b>{slipRun.approvedUnits} ({slipRun.payModel}) @ {inr(slipRun.rateInr)}</b></div>
-              <div className="flex justify-between"><span>Gross Amount:</span><b>{inr(slipRun.grossInr)}</b></div>
+              {slipRun.taskNote && (
+                <div className="flex justify-between text-xs text-slate-600"><span>Task / Deliverable Note:</span><b>{slipRun.taskNote}</b></div>
+              )}
+              {slipRun.payModel === "monthly" && (
+                <>
+                  <div className="flex justify-between text-xs text-slate-600"><span>Paid Leave / Holiday Days Used:</span><b>{slipRun.paidLeaveDays || 0} day(s) (No deduction)</b></div>
+                  <div className="flex justify-between text-xs text-rose-700"><span>Unpaid Absent Days (LOP · {slipRun.workingDaysInMonth || 26}d base):</span><b>{slipRun.unpaidAbsentDays || 0} day(s) (-{inr(slipRun.lopDeductionInr || 0)})</b></div>
+                </>
+              )}
+              <div className="flex justify-between"><span>Gross Amount (after LOP):</span><b>{inr(slipRun.grossInr)}</b></div>
               <div className="flex justify-between"><span>Bonus / Allowance:</span><b>{inr(slipRun.bonusInr)}</b></div>
               <div className="flex justify-between text-rose-700"><span>TDS / Deductions:</span><b>-{inr(slipRun.tdsInr)}</b></div>
               <div className="flex justify-between border-t pt-2 text-base font-black text-[#14256f]">
