@@ -239,16 +239,30 @@ export function PremiumAdminDashboard() {
       <Panel className="p-4">
         <div className="mb-3 text-sm font-black tracking-[-0.02em] text-[#174699]">Quick Actions</div>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
-          {quickActions.map(({ href, label, icon: Icon, tone }) => (
-            <Link
-              key={href}
-              href={href}
-              className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-center text-xs font-extrabold text-slate-700 transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
-            >
-              <Icon className={`h-4 w-4 ${tone}`} />
-              {label}
-            </Link>
-          ))}
+          {quickActions.map(({ href, label, icon: Icon, tone }) => {
+            const openNewTab = href.startsWith("/api/exam-portal");
+            return openNewTab ? (
+              <a
+                key={href}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-center text-xs font-extrabold text-slate-700 transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+              >
+                <Icon className={`h-4 w-4 ${tone}`} />
+                {label}
+              </a>
+            ) : (
+              <Link
+                key={href}
+                href={href}
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-center text-xs font-extrabold text-slate-700 transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+              >
+                <Icon className={`h-4 w-4 ${tone}`} />
+                {label}
+              </Link>
+            );
+          })}
         </div>
       </Panel>
 
